@@ -26,11 +26,11 @@ export const EtaRowDetail = ({ row, stages }) => (
       <thead>
         <tr className="text-zinc-400 text-[10px] uppercase">
           <th className="text-left font-semibold py-1">Stage</th>
-          <th className="text-left font-semibold py-1">Lead time</th>
+          <th className="text-left font-semibold py-1 hidden sm:table-cell">Lead time</th>
           <th className="text-left font-semibold py-1">Planned</th>
           <th className="text-left font-semibold py-1">Actual</th>
-          <th className="text-left font-semibold py-1">Variance</th>
-          <th className="text-left font-semibold py-1">Owner</th>
+          <th className="text-left font-semibold py-1">Var.</th>
+          <th className="text-left font-semibold py-1 hidden sm:table-cell">Owner</th>
         </tr>
       </thead>
       <tbody>
@@ -41,11 +41,11 @@ export const EtaRowDetail = ({ row, stages }) => (
           return (
             <tr key={sid} className="border-t border-zinc-200">
               <td className="py-1 pr-3 font-medium text-zinc-700">{name}</td>
-              <td className="py-1 pr-3 tabular-nums text-zinc-500">{c.lead_time_days}d</td>
+              <td className="py-1 pr-3 tabular-nums text-zinc-500 hidden sm:table-cell">{c.lead_time_days}d</td>
               <td className="py-1 pr-3 tabular-nums">{fmt(c.eta)}</td>
               <td className="py-1 pr-3 tabular-nums">{c.actual ? fmt(c.actual) : '—'}</td>
               <td className={`py-1 pr-3 tabular-nums ${c.status === 'overdue' || c.status === 'done_late' ? 'text-rose-600' : 'text-zinc-500'}`}>{variance}</td>
-              <td className="py-1 text-zinc-500">{(c.assigned_users || []).join(', ') || '—'}</td>
+              <td className="py-1 text-zinc-500 hidden sm:table-cell">{(c.assigned_users || []).join(', ') || '—'}</td>
             </tr>
           );
         })}

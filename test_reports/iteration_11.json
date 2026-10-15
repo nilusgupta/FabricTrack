@@ -1,0 +1,52 @@
+{
+  "summary": "Tested the new Stage ETA report end-to-end against the preview URL (admin@example.com). Backend: 23 pytest cases in test_iteration11_stage_eta.py, 22 pass. The ETA math matches /api/departments hierarchy and /api/stages lead_time_days for every enquiry, including the fallback to global order for depts with no hierarchy (Quality). All four cell statuses are correct; due_soon and upcoming were checked on a TEST enquiry created today, then deleted. Every filter param works on its own and combined: values inside one field are OR'd, different fields are AND'd. Closed enquiries are excluded by default and included with include_closed or statuses=closed. CSV header and row count match the JSON result. User-prefs GET/PUT round-trip works and auth is enforced (401). Frontend (1920 desktop + 390 mobile): grid, summary chips, row expand/collapse, filter panel (multi-selects, numbers, overdue min, delayed only, include closed, ETA from/to + ETA stage select, this_month preset, clear all), removable chips, URL sync, URL reload restore, saved-pref restore on /reports with no params, CSV download, mobile cards + slide-over sheet + card expand. All other Reports tabs load with no page errors. Main problems: (1) the numbers filter matches substrings; (2) the Customer and Fabric type filter options come only from the master lists, so many customers and fabrics on real enquiries can't be picked.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reports/stage-eta?numbers=", "issue": "Substring matching against enquiry_number|po_no|style_no. numbers='1' returns 16 enquiries (#1, 10-15, 18, 2-8 etc. via PO123 / style '10'). A pasted list like '2, 3' will pull in #12, #13, #22, #23 and any PO/style containing those digits. Expected: an exact match on enquiry_number, and exact (or prefix) match on po_no/style_no."},
+      {"endpoint": "PUT /api/user-prefs/{key}", "issue": "Returns 500 for a non-object JSON body (e.g. [1,2]) or invalid JSON. Should validate with a Pydantic model ({value: Any}) and return 400/422. The key is also not whitelisted, so any key string gets stored."},
+      {"endpoint": "GET /api/reports/stage-eta (delay_states)", "issue": "An enquiry whose only state is completed_late also gets on_track (states == {completed_late} -> on_track added). So summary.on_track counts fully-late closed enquiries such as #10, #7 and #1, and delay_states=on_track returns them. This is semantically confusing."},
+      {"endpoint": "GET /api/reports/stage-eta", "issue": "Invalid dates (add_date_from=garbage) are silently ignored instead of returning a 422. Low impact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EtaFilterPanel Customer / Fabric type MultiSelect", "issue": "Options come only from /api/customers (2 entries: ABC Textiles, Rare Rabit) and /api/fabric-types (2 entries). Enquiries carry many other values (Test Customer, Shoppers Stop, Bulk Test Customer, Test Customer UI; Cotton, Cotton LINEN, Cotton Blend, Coton Linen), and these can't be selected, e.g. searching 'Test Customer' shows 'No options'. The Construction options have the same limitation. Fix: build the option lists from the distinct values on the report rows, merged with the masters.", "selector": "[data-testid='eta-filter-customers'], [data-testid='eta-filter-fabric-types']", "priority": "MEDIUM"},
+      {"component": "EtaGrid + EtaMobileCards", "issue": "Both the desktop grid and the mobile cards are always rendered (hidden with CSS), so data-testid='eta-row-detail-<id>' appears twice in the DOM when a row is expanded. This breaks strict selectors and doubles DOM size for 500 rows. Render only one of them based on a media query, or give the detail a distinct testid.", "selector": "[data-testid^='eta-row-detail-']", "priority": "LOW"},
+      {"component": "ReportsPage tab sync", "issue": "?tab= is written to the URL for every tab, but on load only 'eta' is honoured: activeTab = tab==='eta' ? 'eta' : 'enquiries'. Reloading /reports?tab=gantt opens the Enquiries tab.", "selector": "[data-testid='report-tabs']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Saved filter restore on mount", "issue": "Works in testing. However, the debounced effect fires PUT /user-prefs (and a report fetch) with EMPTY_FILTERS 350ms after mount, before the GET of the saved prefs is guaranteed to have resolved. On a slow network this does an unnecessary fetch and briefly overwrites the saved prefs with empty values. Gate the save/fetch effect until the prefs load has settled.", "affected_selectors": ["[data-testid='stage-eta-report']"]}
+    ],
+    "design_issues": [
+      {"screen": "Stage ETA mobile card detail (390px)", "issues": ["The 6-column planned-vs-actual table is cramped: the 'ACTUAL' and 'VARIANCE' headers run together and the Owner column is cut off at the edge. Use a stacked/2-line layout per stage on mobile."]},
+      {"screen": "Stage ETA summary chips", "issues": ["The API returns summary.completed_late but the UI doesn't show a 'Completed late' chip."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration11_stage_eta.py", "/app/test_reports/pytest/pytest_iter11.xml"],
+  "action_items": [
+    "Change the numbers filter in stage_eta._apply_filters to exact token matching: exact on enquiry_number; exact or startswith on po_no/style_no (case-insensitive).",
+    "Build the Customer / Fabric type / Construction filter options from the distinct values in the report data (or have the backend return a facets list), not only from the master lists.",
+    "Validate the PUT /api/user-prefs/{key} body with Pydantic (return 400/422 instead of 500) and optionally whitelist keys.",
+    "Reconsider giving completed_late enquiries the on_track state; optionally add a 'Completed late' summary chip.",
+    "ReportsPage: initialise activeTab from any valid ?tab= value, not only 'eta'.",
+    "Avoid rendering both EtaGrid and EtaMobileCards at the same time (duplicate testids, double DOM).",
+    "Improve the mobile layout of the row-detail table."
+  ],
+  "critical_code_review_comments": [
+    "stage_eta._build_rows: the line `if not current_stage_id: states.discard('running_delayed')` does nothing, because running_delayed is only ever added when current_stage_id is set.",
+    "The frontend always requests page_size=500 and the backend caps at 500. With more than 500 matching enquiries the grid silently stops at 500 while showing 'Showing X of total', and 'Show more' can't go further. The CSV is fine because it uses all_rows.",
+    "The export-csv and the JSON endpoint duplicate a 19-parameter signature. Use a Depends() filter dataclass to stay DRY.",
+    "_load_reference reads fabric_types and users uncached on every request. That's fine at the current scale.",
+    "etaUtils.presetRange uses toISOString() on local-noon dates. This can shift the date for UTC+12 and beyond. Use local Y-M-D formatting instead.",
+    "Date filters use native <input type='date'> rather than the shadcn calendar used elsewhere (e.g. the Enquiries tab), which is visually inconsistent."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration11_stage_eta.py"],
+  "success_rate": {"backend": "96% (22/23; the 1 failure is the numbers substring false-positive)", "frontend": "90% (all flows work; customer/fabric options incomplete; minor tab reload + layout issues)"},
+  "test_credentials": "admin@example.com / admin123 (from /app/memory/test_credentials.md) - works",
+  "seed_data_creation": "The pytest fixture creates a TEST_ETA_Cust enquiry (Quality dept, po TESTPO-ETA-991) and deletes it on teardown. Two runs consumed enquiry numbers 23 and 24, which are now gaps in the sequence. The TEST_eta_pref/x user_prefs docs were removed. Admin's stage_eta_filters pref was left empty.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The server date is 2026-10-15, so almost every existing enquiry is running_delayed; due_soon is only testable with a freshly created enquiry (the fixture does this). Departments with a hierarchy: Sales [Strike off, (deleted stage 6bf4..), test stage], Admin [Strike off, Cad Ready], test [Cad, S-Off, 6bf4]; the others fall back to global order. The MultiSelect option testid is '<testid>-option-<value>' (dept names / stage ids). Visiting /reports?tab=eta with no filters restores the saved prefs, so call clear-all first in UI tests. Re-run: pytest /app/backend/tests/test_iteration11_stage_eta.py.",
+  "rca of the issue": "Numbers filter: _apply_filters uses `any(t in hay ...)` where hay = 'enquiry_number|po|style', i.e. Python substring matching. Customer/fabric options: StageETAReport fetches /customers and /fabric-types masters, but enquiries store free-text customer_name/fabric_type values that aren't in those masters."
+}

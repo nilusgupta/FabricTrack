@@ -13,7 +13,7 @@ import StageETAReport from './reports/StageETAReport';
 
 export default function ReportsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState(searchParams.get('tab') === 'eta' ? 'eta' : 'enquiries');
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'enquiries');
   const [stages, setStages] = useState([]);
   const [users, setUsers] = useState([]);
   const [departments, setDepartments] = useState([]);

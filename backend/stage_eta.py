@@ -5,10 +5,15 @@ import io
 from datetime import datetime, timezone, timedelta, date
 from typing import Optional, List, Dict, Any
 
-from fastapi import APIRouter, Request, Query
+from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 DUE_SOON_DAYS = 3
+
+
+class PrefBody(BaseModel):
+    value: Dict[str, Any]
 
 
 def _parse_dt(value) -> Optional[datetime]:
@@ -136,7 +141,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                         cell["status"] = "upcoming"
                         cell["days_overdue"] = 0
                 cells[sid] = cell
-            if not states or (states == {"completed_late"}):
+            if not states:
                 states.add("on_track")
             if not current_stage_id:
                 states.discard("running_delayed")
@@ -192,8 +197,10 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             if f["assigned_users"] and not (set(f["assigned_users"]) & set(r["assigned_users"])):
                 continue
             if num_tokens:
-                hay = f"{r['enquiry_number']}|{(r['po_no'] or '').lower()}|{(r['style_no'] or '').lower()}"
-                if not any(t in hay for t in num_tokens):
+                enq_no = str(r["enquiry_number"] or "").lower()
+                po = (r["po_no"] or "").lower()
+                style = (r["style_no"] or "").lower()
+                if not any(t == enq_no or (po and po.startswith(t)) or (style and style.startswith(t)) for t in num_tokens):
                     continue
             add_d = _parse_date(r["add_date"])
             if add_from and (not add_d or add_d < add_from):
@@ -258,10 +265,15 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         ).sort("created_at", -1).to_list(20000)
         today = datetime.now(timezone.utc).date()
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
+        facets = {
+            "customers": sorted({r["customer_name"] for r in rows if r["customer_name"]}),
+            "fabric_types": sorted({r["fabric_type"] for r in rows if r["fabric_type"]}),
+            "constructions": sorted({r["construction"] for r in rows if r["construction"]}),
+        }
         rows = _apply_filters(rows, f)
         total = len(rows)
         start = (page - 1) * page_size
-        return stages_sorted, rows, total, rows[start:start + page_size]
+        return stages_sorted, rows, total, rows[start:start + page_size], facets
 
     def _filters(**kw):
         return {
@@ -319,7 +331,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             eta_stage_id=eta_stage_id, delayed_only=delayed_only, delayed_stage_id=delayed_stage_id,
             overdue_min=overdue_min, overdue_max=overdue_max, include_closed=include_closed,
         )
-        stages_sorted, all_rows, total, page_rows = await _compute(request, f, page, page_size)
+        stages_sorted, all_rows, total, page_rows, facets = await _compute(request, f, page, page_size)
         used_stage_ids = set()
         for r in all_rows:
             used_stage_ids.update(r["stage_sequence"])
@@ -339,6 +351,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "page": page,
             "page_size": page_size,
             "summary": summary,
+            "facets": facets,
             "today": datetime.now(timezone.utc).date().isoformat(),
         }
 
@@ -373,7 +386,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             eta_stage_id=eta_stage_id, delayed_only=delayed_only, delayed_stage_id=delayed_stage_id,
             overdue_min=overdue_min, overdue_max=overdue_max, include_closed=include_closed,
         )
-        stages_sorted, all_rows, _total, _pr = await _compute(request, f, 1, 500)
+        stages_sorted, all_rows, _total, _pr, _facets = await _compute(request, f, 1, 500)
         used = set()
         for r in all_rows:
             used.update(r["stage_sequence"])
@@ -405,6 +418,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
 
 def build_prefs_router(db, get_current_user) -> APIRouter:
     router = APIRouter(prefix="/api/user-prefs")
+    allowed_keys = {"stage_eta_filters"}
 
     @router.get("/{key}")
     async def get_pref(key: str, request: Request):
@@ -413,12 +427,13 @@ def build_prefs_router(db, get_current_user) -> APIRouter:
         return {"key": key, "value": doc.get("value") if doc else None}
 
     @router.put("/{key}")
-    async def set_pref(key: str, request: Request):
+    async def set_pref(key: str, request: Request, body: PrefBody):
         user = await get_current_user(request)
-        body = await request.json()
+        if key not in allowed_keys:
+            raise HTTPException(status_code=400, detail="Unknown preference key")
         await db.user_prefs.update_one(
             {"user_id": str(user["_id"]), "key": key},
-            {"$set": {"value": body.get("value"), "updated_at": datetime.now(timezone.utc).isoformat()}},
+            {"$set": {"value": body.value, "updated_at": datetime.now(timezone.utc).isoformat()}},
             upsert=True,
         )
         return {"ok": True}

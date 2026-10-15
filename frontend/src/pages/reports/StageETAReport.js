@@ -22,7 +22,16 @@ export default function StageETAReport({ stages = [], users = [], departments = 
   const [panelOpen, setPanelOpen] = useState(false);
   const [customers, setCustomers] = useState([]);
   const [fabricTypes, setFabricTypes] = useState([]);
+  const [facets, setFacets] = useState({ customers: [], fabric_types: [], constructions: [] });
+  const [prefsReady, setPrefsReady] = useState(false);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   const prefsLoaded = useRef(false);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     Promise.all([api.get('/customers'), api.get('/fabric-types')]).then(([c, f]) => {
@@ -35,11 +44,11 @@ export default function StageETAReport({ stages = [], users = [], departments = 
   useEffect(() => {
     if (prefsLoaded.current) return;
     prefsLoaded.current = true;
-    if (hasAnyFilter(fromParams(searchParams))) return;
+    if (hasAnyFilter(fromParams(searchParams))) { setPrefsReady(true); return; }
     api.get(`/user-prefs/${PREF_KEY}`).then(res => {
       const saved = res.data?.value;
       if (saved && typeof saved === 'object') setFilters({ ...EMPTY_FILTERS, ...saved });
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => setPrefsReady(true));
   }, [searchParams]);
 
   const setFilter = useCallback((patch) => {
@@ -60,10 +69,14 @@ export default function StageETAReport({ stages = [], users = [], departments = 
   const params = useMemo(() => toParams(filters), [filters]);
 
   useEffect(() => {
+    if (!prefsReady) return;
     const t = setTimeout(() => {
       setLoading(true);
       api.get('/reports/stage-eta', { params: { ...params, page_size: 500 } })
-        .then(res => setData(res.data))
+        .then(res => {
+          setData(res.data);
+          if (res.data?.facets) setFacets(res.data.facets);
+        })
         .catch(() => toast.error('Failed to load Stage ETA report'))
         .finally(() => setLoading(false));
       const next = new URLSearchParams(params);
@@ -72,16 +85,18 @@ export default function StageETAReport({ stages = [], users = [], departments = 
       api.put(`/user-prefs/${PREF_KEY}`, { value: filters }).catch(() => {});
     }, 350);
     return () => clearTimeout(t);
-  }, [params, filters, setSearchParams]);
+  }, [params, filters, prefsReady, setSearchParams]);
+
+  const merged = (masterNames, facetNames) => [...new Set([...(masterNames || []), ...(facetNames || [])])].sort();
 
   const options = useMemo(() => ({
     departments: departments.map(d => ({ value: d.name, label: d.name })),
-    customers: customers.map(c => ({ value: c.name, label: c.name })),
-    fabricTypes: fabricTypes.map(f => ({ value: f.name, label: f.name })),
-    constructions: [...new Set(fabricTypes.map(f => f.construction).filter(Boolean))].map(c => ({ value: c, label: c })),
+    customers: merged(customers.map(c => c.name), facets.customers).map(c => ({ value: c, label: c })),
+    fabricTypes: merged(fabricTypes.map(f => f.name), facets.fabric_types).map(f => ({ value: f, label: f })),
+    constructions: merged(fabricTypes.map(f => f.construction).filter(Boolean), facets.constructions).map(c => ({ value: c, label: c })),
     users: users.map(u => ({ value: u._id, label: u.name })),
     stages: [...stages].sort((a, b) => (a.order || 0) - (b.order || 0)).map(s => ({ value: s.id, label: s.name })),
-  }), [departments, customers, fabricTypes, users, stages]);
+  }), [departments, customers, fabricTypes, users, stages, facets]);
 
   const chipMaps = useMemo(() => ({
     departments: Object.fromEntries(options.departments.map(o => [o.value, o.label])),
@@ -152,6 +167,7 @@ export default function StageETAReport({ stages = [], users = [], departments = 
         <span className="px-2 py-1 rounded-sm bg-rose-50 text-rose-700 border border-rose-200">Running delayed: <b>{summary.running_delayed || 0}</b></span>
         <span className="px-2 py-1 rounded-sm bg-amber-50 text-amber-800 border border-amber-200">Due soon: <b>{summary.due_soon || 0}</b></span>
         <span className="px-2 py-1 rounded-sm bg-emerald-50 text-emerald-700 border border-emerald-200">On track: <b>{summary.on_track || 0}</b></span>
+        <span className="px-2 py-1 rounded-sm bg-orange-50 text-orange-700 border border-orange-200">Completed late: <b>{summary.completed_late || 0}</b></span>
         <span className="px-2 py-1 rounded-sm bg-zinc-50 text-zinc-600 border border-zinc-200">Enquiries: <b>{data?.total || 0}</b></span>
       </div>
 
@@ -178,8 +194,11 @@ export default function StageETAReport({ stages = [], users = [], departments = 
         <div className="py-12 text-center text-sm text-zinc-400 border border-dashed border-zinc-200 rounded-sm" data-testid="eta-empty">No enquiries match these filters.</div>
       ) : (
         <>
-          <EtaGrid rows={shown} stages={data.stages} expanded={expanded} onToggle={id => setExpanded(e => (e === id ? null : id))} />
-          <EtaMobileCards rows={shown} stages={data.stages} expanded={expanded} onToggle={id => setExpanded(e => (e === id ? null : id))} />
+          {isMobile ? (
+            <EtaMobileCards rows={shown} stages={data.stages} expanded={expanded} onToggle={id => setExpanded(e => (e === id ? null : id))} />
+          ) : (
+            <EtaGrid rows={shown} stages={data.stages} expanded={expanded} onToggle={id => setExpanded(e => (e === id ? null : id))} />
+          )}
           {visible < rows.length && (
             <div className="text-center">
               <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setVisible(v => v + CHUNK)} data-testid="eta-show-more">
