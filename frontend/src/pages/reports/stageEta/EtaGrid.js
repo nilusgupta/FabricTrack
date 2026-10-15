@@ -1,5 +1,6 @@
 import React from 'react';
 import { EtaCell, EtaRowDetail } from './EtaCell';
+import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 
 const fmtDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' }) : '—');
 
@@ -31,8 +32,13 @@ export const EtaGrid = ({ rows, stages, expanded, onToggle }) => (
           <React.Fragment key={r.enquiry_id}>
             <tr className="hover:bg-amber-50/40 cursor-pointer border-b border-zinc-100" onClick={() => onToggle(r.enquiry_id)} data-testid={`eta-row-${r.enquiry_id}`}>
               <td className="sticky left-0 z-10 bg-white border-r border-zinc-200 px-2 py-1.5 whitespace-nowrap">
-                <span className="font-semibold text-zinc-800">#{r.enquiry_number}</span>
-                <span className="block text-[10px] text-zinc-500 truncate max-w-[160px]">{r.customer_name || '—'} · {r.fabric_type || '—'}</span>
+                <div className="flex items-center gap-2">
+                  <div className="w-8 shrink-0" data-testid={`eta-image-${r.enquiry_id}`}><EnquiryThumbnail imagePath={r.image_path} /></div>
+                  <div className="min-w-0">
+                    <span className="font-semibold text-zinc-800">#{r.enquiry_number}</span>
+                    <span className="block text-[10px] text-zinc-500 truncate max-w-[160px]">{r.customer_name || '—'} · {r.fabric_type || '—'}</span>
+                  </div>
+                </div>
               </td>
               <td className="px-2 py-1.5 whitespace-nowrap tabular-nums text-zinc-600">{fmtDate(r.add_date)}</td>
               <td className="px-2 py-1.5 whitespace-nowrap text-zinc-700">{r.current_stage_name}</td>
@@ -60,7 +66,9 @@ export const EtaMobileCards = ({ rows, stages, expanded, onToggle }) => (
   <div className="md:hidden space-y-2" data-testid="eta-mobile-cards">
     {rows.map(r => (
       <div key={r.enquiry_id} className="border border-zinc-200 rounded-sm bg-white" data-testid={`eta-card-${r.enquiry_id}`}>
-        <button type="button" onClick={() => onToggle(r.enquiry_id)} className="w-full text-left px-3 py-2">
+        <div className="flex items-start gap-2 px-3 py-2">
+        {r.image_path && <div className="pt-0.5" data-testid={`eta-card-image-${r.enquiry_id}`}><EnquiryThumbnail imagePath={r.image_path} /></div>}
+        <button type="button" onClick={() => onToggle(r.enquiry_id)} className="flex-1 min-w-0 text-left">
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-semibold text-sm text-zinc-800">#{r.enquiry_number}</span>
             <Variance days={r.variance_days} />
@@ -68,6 +76,7 @@ export const EtaMobileCards = ({ rows, stages, expanded, onToggle }) => (
           <div className="text-xs text-zinc-500 truncate">{r.customer_name || '—'} · {r.fabric_type || '—'}</div>
           <div className="text-[11px] text-zinc-500 mt-1">Now at <b className="text-zinc-700">{r.current_stage_name}</b> · projected {fmtDate(r.projected_completion)}</div>
         </button>
+        </div>
         {expanded === r.enquiry_id ? (
           <EtaRowDetail row={r} stages={stages} />
         ) : (
