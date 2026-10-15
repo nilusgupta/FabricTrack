@@ -1,16 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../lib/api';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
-import { Filter, Users, Layers, Building2, ClipboardList, GanttChart } from 'lucide-react';
+import { Filter, Users, Layers, Building2, ClipboardList, GanttChart, CalendarClock } from 'lucide-react';
 import GanttView from './GanttView';
 import EnquiryReport from './reports/EnquiryReport';
 import StageSummary from './reports/StageSummary';
 import UserPerformance from './reports/UserPerformance';
 import DepartmentReport from './reports/DepartmentReport';
 import UserStagesReport from './reports/UserStagesReport';
+import StageETAReport from './reports/StageETAReport';
 
 export default function ReportsPage() {
-  const [activeTab, setActiveTab] = useState('enquiries');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') === 'eta' ? 'eta' : 'enquiries');
   const [stages, setStages] = useState([]);
   const [users, setUsers] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -34,7 +37,7 @@ export default function ReportsPage() {
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">Reports</h1>
         <p className="text-sm text-zinc-500 mt-1">Analytics and insights</p>
       </div>
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
+      <Tabs value={activeTab} onValueChange={(v) => { setActiveTab(v); if (v !== 'eta') setSearchParams({ tab: v }, { replace: true }); }}>
         <div className="overflow-x-auto -mx-1 px-1">
           <TabsList className="bg-zinc-100 border border-zinc-200 rounded-sm inline-flex min-w-max" data-testid="report-tabs">
             <TabsTrigger value="enquiries" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-enquiries"><Filter className="w-3 h-3 mr-1.5 hidden sm:block" /> Enquiries</TabsTrigger>
@@ -42,6 +45,7 @@ export default function ReportsPage() {
             <TabsTrigger value="users" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-users"><Users className="w-3 h-3 mr-1.5 hidden sm:block" /> Users</TabsTrigger>
             <TabsTrigger value="departments" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-departments"><Building2 className="w-3 h-3 mr-1.5 hidden sm:block" /> Dept</TabsTrigger>
             <TabsTrigger value="pending" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-pending"><ClipboardList className="w-3 h-3 mr-1.5 hidden sm:block" /> User Stages</TabsTrigger>
+            <TabsTrigger value="eta" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-eta"><CalendarClock className="w-3 h-3 mr-1.5 hidden sm:block" /> Stage ETA</TabsTrigger>
             <TabsTrigger value="gantt" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-gantt"><GanttChart className="w-3 h-3 mr-1.5 hidden sm:block" /> Gantt</TabsTrigger>
           </TabsList>
         </div>
@@ -50,6 +54,7 @@ export default function ReportsPage() {
         <TabsContent value="users"><UserPerformance /></TabsContent>
         <TabsContent value="departments"><DepartmentReport /></TabsContent>
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
+        <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
       </Tabs>
     </div>

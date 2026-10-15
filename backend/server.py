@@ -1834,7 +1834,7 @@ async def export_user_stages_excel(request: Request, filter_department: Optional
                             c = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
                             p = datetime.fromisoformat(prev_completed_at.replace("Z", "+00:00"))
                             days_val = round((c - p).total_seconds() / 86400, 1)
-                        except: pass
+                        except ValueError: pass
                     elif not v and not is_closed:
                         ref = prev_completed_at or enq_created
                         if ref:
@@ -1845,7 +1845,7 @@ async def export_user_stages_excel(request: Request, filter_department: Optional
                                     dd = r + timedelta(days=lead_time)
                                     due_date_str = dd.strftime("%Y-%m-%d")
                                     is_overdue = now_dt > dd
-                            except: pass
+                            except ValueError: pass
                     rows.append({
                         "user": user_name, "department": dept["name"], "stage": stage_name,
                         "customer": enq.get("customer_name", ""), "style_no": enq.get("style_no", ""),
@@ -2041,6 +2041,10 @@ async def export_excel(request: Request, department: Optional[str] = None, custo
 
 # Include router
 app.include_router(api_router)
+
+from stage_eta import build_router as build_stage_eta_router, build_prefs_router  # noqa: E402
+app.include_router(build_stage_eta_router(db, get_current_user, get_cached))
+app.include_router(build_prefs_router(db, get_current_user))
 
 # CORS
 app.add_middleware(

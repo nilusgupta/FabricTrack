@@ -131,13 +131,13 @@ class TestStageFiltersBackend:
         for enq in self.created_enquiries:
             try:
                 self.client.delete(f"{BASE_URL}/api/enquiries/{enq['id']}")
-            except:
+            except Exception:
                 pass
         
         for stage in self.created_stages:
             try:
                 self.client.delete(f"{BASE_URL}/api/stages/{stage['id']}")
-            except:
+            except Exception:
                 pass
     
     def test_reports_enquiries_without_stage_filters(self):

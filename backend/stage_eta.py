@@ -1,0 +1,426 @@
+"""Stage ETA report: projects the expected date each workflow stage is reached,
+counted forward from the enquiry add date using per-stage lead times."""
+import csv
+import io
+from datetime import datetime, timezone, timedelta, date
+from typing import Optional, List, Dict, Any
+
+from fastapi import APIRouter, Request, Query
+from fastapi.responses import StreamingResponse
+
+DUE_SOON_DAYS = 3
+
+
+def _parse_dt(value) -> Optional[datetime]:
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (ValueError, TypeError):
+        return None
+
+
+def _parse_date(value) -> Optional[date]:
+    dt = _parse_dt(value)
+    return dt.date() if dt else None
+
+
+def _csv_list(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _tokens(value: Optional[str]) -> List[str]:
+    if not value:
+        return []
+    out = []
+    for chunk in value.replace("\n", ",").replace("\t", ",").replace(";", ",").replace(" ", ",").split(","):
+        c = chunk.strip().lower()
+        if c:
+            out.append(c)
+    return out
+
+
+def _stage_value(raw) -> Dict[str, str]:
+    if isinstance(raw, dict):
+        return {"value": str(raw.get("value", "") or ""), "updated_at": raw.get("updated_at", "")}
+    if raw:
+        return {"value": str(raw), "updated_at": ""}
+    return {"value": "", "updated_at": ""}
+
+
+def build_router(db, get_current_user, get_cached) -> APIRouter:
+    router = APIRouter(prefix="/api/reports/stage-eta")
+
+    async def _load_reference():
+        stages = await get_cached("stages", lambda: db.stages.find({}, {"_id": 0}).to_list(500))
+        depts = await get_cached("departments", lambda: db.departments.find({}, {"_id": 0}).to_list(500))
+        fabrics = await db.fabric_types.find({}, {"_id": 0}).to_list(5000)
+        users = await db.users.find({}, {"_id": 1, "name": 1}).to_list(1000)
+        return (
+            sorted(stages, key=lambda s: s.get("order", 0)),
+            {d["name"]: d for d in depts},
+            {f.get("name", ""): f for f in fabrics},
+            {str(u["_id"]): u.get("name", "") for u in users},
+        )
+
+    def _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today):
+        stage_by_id = {s["id"]: s for s in stages_sorted}
+        rows = []
+        for enq in enquiries:
+            dept = dept_map.get(enq.get("department", ""))
+            hierarchy = sorted(dept.get("stage_hierarchy", []), key=lambda h: h.get("order", 0)) if dept else []
+            if hierarchy:
+                seq = [(h["stage_id"], h.get("assigned_users", [])) for h in hierarchy if h["stage_id"] in stage_by_id]
+            else:
+                seq = [(s["id"], s.get("assigned_users", [])) for s in stages_sorted]
+            base = _parse_date(enq.get("created_at"))
+            if base is None:
+                continue
+            sv = enq.get("stage_values", {}) or {}
+            cells = {}
+            cum = 0
+            current_stage_id = ""
+            projected = None
+            last_done_variance = None
+            assigned_all = set()
+            states = set()
+            max_days_overdue = 0
+            overdue_stage_ids = []
+            for sid, assigned in seq:
+                sdef = stage_by_id.get(sid, {})
+                lead = int(sdef.get("lead_time_days") or 0)
+                cum += lead
+                eta = base + timedelta(days=cum)
+                projected = eta
+                assigned_all.update(assigned)
+                val = _stage_value(sv.get(sid))
+                actual = _parse_date(val["updated_at"]) if val["value"] else None
+                cell = {
+                    "eta": eta.isoformat(),
+                    "lead_time_days": lead,
+                    "cum_days": cum,
+                    "actual": actual.isoformat() if actual else "",
+                    "value": val["value"],
+                    "assigned_users": [user_map.get(u, u) for u in assigned],
+                }
+                if val["value"] and actual:
+                    late = (actual - eta).days
+                    cell["status"] = "done_late" if late > 0 else "done_on_time"
+                    cell["days_late"] = max(late, 0)
+                    last_done_variance = late
+                    if late > 0:
+                        states.add("completed_late")
+                elif val["value"]:
+                    cell["status"] = "done_on_time"
+                    cell["days_late"] = 0
+                else:
+                    if not current_stage_id:
+                        current_stage_id = sid
+                    overdue = (today - eta).days
+                    if overdue > 0:
+                        cell["status"] = "overdue"
+                        cell["days_overdue"] = overdue
+                        states.add("running_delayed")
+                        max_days_overdue = max(max_days_overdue, overdue)
+                        overdue_stage_ids.append(sid)
+                    elif (eta - today).days <= DUE_SOON_DAYS:
+                        cell["status"] = "due_soon"
+                        cell["days_overdue"] = 0
+                        states.add("due_soon")
+                    else:
+                        cell["status"] = "upcoming"
+                        cell["days_overdue"] = 0
+                cells[sid] = cell
+            if not states or (states == {"completed_late"}):
+                states.add("on_track")
+            if not current_stage_id:
+                states.discard("running_delayed")
+            fabric = fabric_map.get(enq.get("fabric_type", ""), {})
+            variance = None
+            if current_stage_id:
+                variance = (today - (base + timedelta(days=cells[current_stage_id]["cum_days"]))).days
+            elif last_done_variance is not None:
+                variance = last_done_variance
+            rows.append({
+                "enquiry_id": enq.get("id", ""),
+                "enquiry_number": enq.get("enquiry_number", ""),
+                "customer_name": enq.get("customer_name", ""),
+                "fabric_type": enq.get("fabric_type", ""),
+                "construction": fabric.get("construction", "") or "",
+                "quality": fabric.get("composition", "") or "",
+                "style_no": enq.get("style_no", ""),
+                "po_no": enq.get("po_no", ""),
+                "department": enq.get("department", ""),
+                "status": enq.get("status", "open") or "open",
+                "image_path": enq.get("image_path", ""),
+                "created_at": enq.get("created_at", ""),
+                "add_date": base.isoformat(),
+                "current_stage_id": current_stage_id,
+                "current_stage_name": stage_by_id.get(current_stage_id, {}).get("name", "") if current_stage_id else "Completed",
+                "projected_completion": projected.isoformat() if projected else "",
+                "variance_days": variance if variance is not None else 0,
+                "delay_states": sorted(states),
+                "max_days_overdue": max_days_overdue,
+                "overdue_stage_ids": overdue_stage_ids,
+                "stage_sequence": [sid for sid, _ in seq],
+                "assigned_users": sorted(assigned_all),
+                "cells": cells,
+            })
+        return rows
+
+    def _apply_filters(rows, f):
+        eta_from = _parse_date(f["eta_from"])
+        eta_to = _parse_date(f["eta_to"])
+        add_from = _parse_date(f["add_date_from"])
+        add_to = _parse_date(f["add_date_to"])
+        num_tokens = _tokens(f["numbers"])
+        out = []
+        for r in rows:
+            if f["customers"] and r["customer_name"] not in f["customers"]:
+                continue
+            if f["fabric_types"] and r["fabric_type"] not in f["fabric_types"]:
+                continue
+            if f["constructions"] and r["construction"] not in f["constructions"]:
+                continue
+            if f["current_stages"] and r["current_stage_id"] not in f["current_stages"]:
+                continue
+            if f["assigned_users"] and not (set(f["assigned_users"]) & set(r["assigned_users"])):
+                continue
+            if num_tokens:
+                hay = f"{r['enquiry_number']}|{(r['po_no'] or '').lower()}|{(r['style_no'] or '').lower()}"
+                if not any(t in hay for t in num_tokens):
+                    continue
+            add_d = _parse_date(r["add_date"])
+            if add_from and (not add_d or add_d < add_from):
+                continue
+            if add_to and (not add_d or add_d > add_to):
+                continue
+            if eta_from or eta_to:
+                scope = [f["eta_stage_id"]] if f["eta_stage_id"] else r["stage_sequence"]
+                hit = False
+                for sid in scope:
+                    cell = r["cells"].get(sid)
+                    if not cell:
+                        continue
+                    d = _parse_date(cell["eta"])
+                    if not d:
+                        continue
+                    if eta_from and d < eta_from:
+                        continue
+                    if eta_to and d > eta_to:
+                        continue
+                    hit = True
+                    break
+                if not hit:
+                    continue
+            if f["delayed_only"]:
+                sids = r["overdue_stage_ids"]
+                if f["delayed_stage_id"]:
+                    sids = [s for s in sids if s == f["delayed_stage_id"]]
+                if not sids:
+                    continue
+                worst = max((r["cells"][s].get("days_overdue", 0) for s in sids), default=0)
+                if f["overdue_min"] is not None and worst < f["overdue_min"]:
+                    continue
+                if f["overdue_max"] is not None and worst > f["overdue_max"]:
+                    continue
+            if f["delay_states"] and not (set(f["delay_states"]) & set(r["delay_states"])):
+                continue
+            out.append(r)
+        return out
+
+    async def _compute(request: Request, f, page: int, page_size: int):
+        await get_current_user(request)
+        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
+        query: Dict[str, Any] = {}
+        if f["departments"]:
+            query["department"] = {"$in": f["departments"]}
+        if f["statuses"]:
+            clauses = []
+            if "open" in f["statuses"]:
+                clauses += [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]
+            if "closed" in f["statuses"]:
+                clauses.append({"status": "closed"})
+            if clauses:
+                query["$or"] = clauses
+        elif not f["include_closed"]:
+            query["$or"] = [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]
+        enquiries = await db.enquiries.find(
+            query,
+            {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1,
+             "style_no": 1, "po_no": 1, "department": 1, "status": 1, "image_path": 1,
+             "created_at": 1, "stage_values": 1},
+        ).sort("created_at", -1).to_list(20000)
+        today = datetime.now(timezone.utc).date()
+        rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
+        rows = _apply_filters(rows, f)
+        total = len(rows)
+        start = (page - 1) * page_size
+        return stages_sorted, rows, total, rows[start:start + page_size]
+
+    def _filters(**kw):
+        return {
+            "departments": _csv_list(kw.get("departments")),
+            "customers": _csv_list(kw.get("customers")),
+            "fabric_types": _csv_list(kw.get("fabric_types")),
+            "constructions": _csv_list(kw.get("constructions")),
+            "assigned_users": _csv_list(kw.get("assigned_users")),
+            "current_stages": _csv_list(kw.get("current_stages")),
+            "statuses": _csv_list(kw.get("statuses")),
+            "delay_states": _csv_list(kw.get("delay_states")),
+            "numbers": kw.get("numbers"),
+            "add_date_from": kw.get("add_date_from"),
+            "add_date_to": kw.get("add_date_to"),
+            "eta_from": kw.get("eta_from"),
+            "eta_to": kw.get("eta_to"),
+            "eta_stage_id": kw.get("eta_stage_id") or "",
+            "delayed_only": str(kw.get("delayed_only") or "").lower() in ("1", "true", "yes"),
+            "delayed_stage_id": kw.get("delayed_stage_id") or "",
+            "overdue_min": kw.get("overdue_min"),
+            "overdue_max": kw.get("overdue_max"),
+            "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
+        }
+
+    @router.get("")
+    async def stage_eta_report(
+        request: Request,
+        departments: Optional[str] = None,
+        customers: Optional[str] = None,
+        fabric_types: Optional[str] = None,
+        constructions: Optional[str] = None,
+        assigned_users: Optional[str] = None,
+        current_stages: Optional[str] = None,
+        statuses: Optional[str] = None,
+        delay_states: Optional[str] = None,
+        numbers: Optional[str] = None,
+        add_date_from: Optional[str] = None,
+        add_date_to: Optional[str] = None,
+        eta_from: Optional[str] = None,
+        eta_to: Optional[str] = None,
+        eta_stage_id: Optional[str] = None,
+        delayed_only: Optional[str] = None,
+        delayed_stage_id: Optional[str] = None,
+        overdue_min: Optional[int] = None,
+        overdue_max: Optional[int] = None,
+        include_closed: Optional[str] = None,
+        page: int = Query(1, ge=1),
+        page_size: int = Query(100, ge=1, le=500),
+    ):
+        f = _filters(
+            departments=departments, customers=customers, fabric_types=fabric_types,
+            constructions=constructions, assigned_users=assigned_users, current_stages=current_stages,
+            statuses=statuses, delay_states=delay_states, numbers=numbers,
+            add_date_from=add_date_from, add_date_to=add_date_to, eta_from=eta_from, eta_to=eta_to,
+            eta_stage_id=eta_stage_id, delayed_only=delayed_only, delayed_stage_id=delayed_stage_id,
+            overdue_min=overdue_min, overdue_max=overdue_max, include_closed=include_closed,
+        )
+        stages_sorted, all_rows, total, page_rows = await _compute(request, f, page, page_size)
+        used_stage_ids = set()
+        for r in all_rows:
+            used_stage_ids.update(r["stage_sequence"])
+        summary = {"running_delayed": 0, "due_soon": 0, "on_track": 0, "completed_late": 0}
+        for r in all_rows:
+            for s in r["delay_states"]:
+                if s in summary:
+                    summary[s] += 1
+        return {
+            "stages": [
+                {"id": s["id"], "name": s["name"], "order": s.get("order", 0),
+                 "color": s.get("color", "#9CA3AF"), "lead_time_days": s.get("lead_time_days", 0)}
+                for s in stages_sorted if s["id"] in used_stage_ids
+            ],
+            "rows": page_rows,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "summary": summary,
+            "today": datetime.now(timezone.utc).date().isoformat(),
+        }
+
+    @router.get("/export-csv")
+    async def stage_eta_csv(
+        request: Request,
+        departments: Optional[str] = None,
+        customers: Optional[str] = None,
+        fabric_types: Optional[str] = None,
+        constructions: Optional[str] = None,
+        assigned_users: Optional[str] = None,
+        current_stages: Optional[str] = None,
+        statuses: Optional[str] = None,
+        delay_states: Optional[str] = None,
+        numbers: Optional[str] = None,
+        add_date_from: Optional[str] = None,
+        add_date_to: Optional[str] = None,
+        eta_from: Optional[str] = None,
+        eta_to: Optional[str] = None,
+        eta_stage_id: Optional[str] = None,
+        delayed_only: Optional[str] = None,
+        delayed_stage_id: Optional[str] = None,
+        overdue_min: Optional[int] = None,
+        overdue_max: Optional[int] = None,
+        include_closed: Optional[str] = None,
+    ):
+        f = _filters(
+            departments=departments, customers=customers, fabric_types=fabric_types,
+            constructions=constructions, assigned_users=assigned_users, current_stages=current_stages,
+            statuses=statuses, delay_states=delay_states, numbers=numbers,
+            add_date_from=add_date_from, add_date_to=add_date_to, eta_from=eta_from, eta_to=eta_to,
+            eta_stage_id=eta_stage_id, delayed_only=delayed_only, delayed_stage_id=delayed_stage_id,
+            overdue_min=overdue_min, overdue_max=overdue_max, include_closed=include_closed,
+        )
+        stages_sorted, all_rows, _total, _pr = await _compute(request, f, 1, 500)
+        used = set()
+        for r in all_rows:
+            used.update(r["stage_sequence"])
+        cols = [s for s in stages_sorted if s["id"] in used]
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        header = ["Enquiry No", "Customer", "Fabric Type", "Construction", "Style No", "PO No",
+                  "Department", "Status", "Add Date", "Current Stage", "Projected Completion", "Days Behind"]
+        for s in cols:
+            header += [f"{s['name']} ETA", f"{s['name']} Actual", f"{s['name']} Status"]
+        w.writerow(header)
+        for r in all_rows:
+            row = [r["enquiry_number"], r["customer_name"], r["fabric_type"], r["construction"],
+                   r["style_no"], r["po_no"], r["department"], r["status"], r["add_date"],
+                   r["current_stage_name"], r["projected_completion"], r["variance_days"]]
+            for s in cols:
+                c = r["cells"].get(s["id"])
+                row += [c["eta"], c["actual"], c["status"]] if c else ["", "", ""]
+            w.writerow(row)
+        buf.seek(0)
+        return StreamingResponse(
+            io.BytesIO(buf.getvalue().encode("utf-8")),
+            media_type="text/csv",
+            headers={"Content-Disposition": "attachment; filename=stage_eta_report.csv"},
+        )
+
+    return router
+
+
+def build_prefs_router(db, get_current_user) -> APIRouter:
+    router = APIRouter(prefix="/api/user-prefs")
+
+    @router.get("/{key}")
+    async def get_pref(key: str, request: Request):
+        user = await get_current_user(request)
+        doc = await db.user_prefs.find_one({"user_id": str(user["_id"]), "key": key}, {"_id": 0})
+        return {"key": key, "value": doc.get("value") if doc else None}
+
+    @router.put("/{key}")
+    async def set_pref(key: str, request: Request):
+        user = await get_current_user(request)
+        body = await request.json()
+        await db.user_prefs.update_one(
+            {"user_id": str(user["_id"]), "key": key},
+            {"$set": {"value": body.get("value"), "updated_at": datetime.now(timezone.utc).isoformat()}},
+            upsert=True,
+        )
+        return {"ok": True}
+
+    return router
