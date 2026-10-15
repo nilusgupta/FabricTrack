@@ -1,0 +1,35 @@
+{
+  "summary": "Retest of iteration_11 fixes for the Stage ETA report. All 8 fixes and the smoke checks pass. Backend: 31/31 pytest (new test_iteration12_stage_eta_fixes.py plus the updated iteration11 suite). Frontend: tab routing via ?tab=, facets-merged Customer/Fabric options, Completed late chip, saved-prefs gating and restore, grid-vs-cards rendering by window width, mobile detail columns, row expansion and CSV download all verified at 1920px and 390px.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reports/stage-eta?numbers=1", "issue": "Works as designed, but it returns #1 and also #14, because #14's style_no '10' starts with '1'. Short numeric tokens can still pick up PO/style prefix hits, which users may not expect. Possible fix: exact match only for purely numeric tokens on po/style, or a separate style/PO field."},
+      {"endpoint": "PUT /api/user-prefs/{key}", "issue": "The body is validated before auth runs, so an unauthenticated request with a bad body gets 422 instead of 401. Low impact."},
+      {"endpoint": "GET /api/reports/stage-eta (facets)", "issue": "Facets are computed after the department/status Mongo query, so the Customer/Fabric options shrink when a department is selected or closed enquiries are excluded. The master lists are still merged in, so this is acceptable."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Stage ETA filter panel", "issues": ["The add-date and ETA date filters still use the browser's native date picker (input type=date) instead of the shadcn Calendar/Popover."]},
+      {"screen": "Stage ETA (any mount)", "issues": ["Every mount PUTs user-prefs with the same restored value. This is harmless but redundant; skip the PUT when the filters equal the restored prefs."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration12_stage_eta_fixes.py", "/app/backend/tests/test_iteration11_stage_eta.py", "/app/test_reports/pytest/pytest_iter12.xml"],
+  "action_items": [
+    "Optional: decide whether a numeric token should prefix-match style_no/po_no (numbers=1 currently returns #14 via style '10').",
+    "Optional: replace the native date inputs in EtaFilterPanel with the shadcn Calendar.",
+    "Optional: skip the redundant prefs PUT on initial mount."
+  ],
+  "critical_code_review_comments": [
+    "ReportsPage reads activeTab from ?tab= only on mount. Browser back/forward that changes ?tab= will not switch tabs, and an unknown ?tab= value renders an empty tab body.",
+    "build_prefs_router GET has no key whitelist (only PUT does). Fine for reads, but inconsistent."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration12_stage_eta_fixes.py", "/app/backend/tests/test_iteration11_stage_eta.py (updated 2 stale assertions: the numbers='1' expectation now allows the style/PO prefix hit; the prefs roundtrip now uses the whitelisted key)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "No persistent data. The iteration11 fixture creates and deletes a TEST_ enquiry. The admin's stage_eta_filters pref was reset to {} after the run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Data: 17 enquiries (#1-#15, #18, #22). Closed: #1, #7, #10, #12, #13. Style_no values: #11='2', #13='3', #14='10'. numbers='2, 3' returns #2, #3, #11 by default (#13 too with include_closed). Only #13 is on_track. 'Test Customer' has 4 open enquiries (#3-#6); 'Cotton LINEN' has 1 open (#11). Login: admin@example.com / admin123."
+}

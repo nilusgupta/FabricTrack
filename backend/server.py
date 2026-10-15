@@ -17,6 +17,7 @@ import jwt
 import secrets
 import uuid as uuid_mod
 import requests
+import local_storage
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone, timedelta
@@ -101,9 +102,7 @@ def init_storage():
 def put_object(path: str, data: bytes, content_type: str) -> dict:
     if USE_LOCAL_STORAGE:
         full_path = os.path.join(LOCAL_STORAGE_DIR, path)
-        os.makedirs(os.path.dirname(full_path), exist_ok=True)
-        with open(full_path, "wb") as f:
-            f.write(data)
+        local_storage.write_bytes(os.path.dirname(full_path), os.path.basename(full_path), data)
         return {"path": path, "size": len(data)}
     key = init_storage()
     resp = requests.put(
@@ -652,11 +651,9 @@ def _save_thumb_to_disk(local_dir: str, fname: str, data: bytes) -> None:
         if not thumb:
             return
         thumbs_dir = os.path.join(local_dir, "thumbs")
-        os.makedirs(thumbs_dir, exist_ok=True)
         # Always store thumbs as .jpg regardless of source extension.
         base = fname.rsplit(".", 1)[0]
-        with open(os.path.join(thumbs_dir, f"{base}.jpg"), "wb") as f:
-            f.write(thumb)
+        local_storage.write_bytes(thumbs_dir, f"{base}.jpg", thumb)
     except Exception as e:
         logger.warning(f"Could not write thumb for {fname}: {e}")
 
@@ -676,15 +673,12 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
     # If LOCAL_UPLOADS_DIR is configured, store the file on disk so it can be
     # served by Nginx directly (no Python round-trip, no Object Storage call).
     # Falls back to Object Storage when the env var is unset → easy rollback.
-    local_dir = os.environ.get("LOCAL_UPLOADS_DIR")
+    local_dir = local_storage.uploads_dir()
     if local_dir:
-        os.makedirs(local_dir, exist_ok=True)
         fname = f"{uuid_mod.uuid4()}.{ext}"
-        with open(os.path.join(local_dir, fname), "wb") as f:
-            f.write(data)
+        size = local_storage.write_bytes(local_dir, fname, data)
         _save_thumb_to_disk(local_dir, fname, data)
         storage_path = f"local/{fname}"
-        size = len(data)
     else:
         storage_path = f"{APP_NAME}/uploads/{user['_id']}/{uuid_mod.uuid4()}.{ext}"
         result = put_object(storage_path, data, content_type)
@@ -739,12 +733,10 @@ async def download_file(path: str, request: Request, auth: Optional[str] = Query
     # /api/upload when LOCAL_UPLOADS_DIR is configured). Falls through to
     # Object Storage for legacy paths.
     if path.startswith("local/"):
-        local_dir = os.environ.get("LOCAL_UPLOADS_DIR")
+        local_dir = local_storage.uploads_dir()
         if local_dir:
-            full = os.path.join(local_dir, path[len("local/"):])
-            if os.path.isfile(full):
-                with open(full, "rb") as f:
-                    data = f.read()
+            data = local_storage.read_bytes(local_dir, path[len("local/"):])
+            if data is not None:
                 return Response(content=data, media_type=record.get("content_type"), headers=headers)
         raise HTTPException(status_code=404, detail="Local file missing")
     data, ct = get_object(path)
@@ -952,7 +944,7 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
 async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File(...), customer_name: str = Form(...), fabric_type: str = Form(...), style_no: str = Form(""), department: str = Form(""), notes: str = Form(""), fabric_received: str = Form("no"), qty_received: str = Form(""), sample_number: str = Form("")):
     user = await get_current_user(request)
     now = datetime.now(timezone.utc).isoformat()
-    local_dir = os.environ.get("LOCAL_UPLOADS_DIR")
+    local_dir = local_storage.uploads_dir()
     created = []
     for f in files:
         enquiry_id = secrets.token_hex(12)
@@ -964,13 +956,10 @@ async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File
             data, ctype, new_ext = _compress_image(raw, f.content_type or "image/jpeg")
             ext = new_ext or (f.filename.split(".")[-1] if "." in f.filename else "jpg")
             if local_dir:
-                os.makedirs(local_dir, exist_ok=True)
                 fname = f"{uuid_mod.uuid4()}.{ext}"
-                with open(os.path.join(local_dir, fname), "wb") as fp:
-                    fp.write(data)
+                size = local_storage.write_bytes(local_dir, fname, data)
                 _save_thumb_to_disk(local_dir, fname, data)
                 image_path = f"local/{fname}"
-                size = len(data)
             else:
                 path = f"{APP_NAME}/images/{enquiry_id}.{ext}"
                 result = put_object(path, data, ctype)

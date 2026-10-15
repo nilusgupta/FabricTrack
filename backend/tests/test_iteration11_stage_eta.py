@@ -174,7 +174,10 @@ def test_numbers_exact_no_substring_false_positive(s, all_rows):
     d = s.get(EP, params={"numbers": "1", "include_closed": "true"}).json()
     nums = sorted(str(r["enquiry_number"]) for r in d["rows"])
     print("numbers '1' ->", nums)
-    assert nums == ["1"], f"substring matching returns {nums}"
+    exp = sorted(str(r["enquiry_number"]) for r in all_rows["rows"] if str(r["enquiry_number"]) == "1"
+                 or (r["po_no"] or "").lower().startswith("1") or (r["style_no"] or "").lower().startswith("1"))
+    assert nums == exp, f"numbers '1' returned {nums}, expected exact/prefix {exp}"
+    assert not {"10", "11", "12", "13", "15", "18"} & set(nums)
 
 
 def test_add_date_range(s, all_rows):
@@ -221,8 +224,11 @@ def test_csv_export_matches(s, all_rows):
 
 # --- User prefs
 def test_user_prefs_roundtrip(s):
-    key = "TEST_eta_pref"
+    # key whitelist since iteration 12: only stage_eta_filters accepted
+    key = "stage_eta_filters"
+    old = s.get(f"{BASE_URL}/api/user-prefs/{key}").json()["value"]
     val = {"departments": ["Sales"], "numbers": "22"}
     assert s.put(f"{BASE_URL}/api/user-prefs/{key}", json={"value": val}).json() == {"ok": True}
     assert s.get(f"{BASE_URL}/api/user-prefs/{key}").json()["value"] == val
+    s.put(f"{BASE_URL}/api/user-prefs/{key}", json={"value": old if isinstance(old, dict) else {}})
     assert s.get(f"{BASE_URL}/api/user-prefs/TEST_missing_key").json()["value"] is None

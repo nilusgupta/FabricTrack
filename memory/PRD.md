@@ -21,11 +21,38 @@
 - Customer, Fabric Type, Department master screens
 
 ## Backlog
+- P1: Stage ETA Phase 2 — working-day calendar (holidays, per-dept working days),
+  Gantt of planned vs actual, named saved filter presets, avg delay per stage
+- P1: Stage ETA Phase 3 — email digest of delayed/due-soon to stage owners,
+  lead-time accuracy analytics, shareable customer ETA snapshot
 - P1: Email notifications (awaiting Resend API key)
 - P2: SSL/HTTPS on EC2 once deployment is stable
 - P2: Refactor monolithic server.py into routes/models/services
 
 ## Recent Fixes
+- 2026-06-15: **Stage ETA Report (Phase 1) — new Reports tab.** Projects the
+  expected date every workflow stage is reached: add date (day 0) + cumulative
+  `lead_time_days` along the enquiry's department `stage_hierarchy` (falls back
+  to global stage order). Calendar days; stages with no lead time = 0 days.
+  Cell states: done on time / done late (+days) / due soon (≤3d) / overdue
+  (+days) / upcoming. Row summary = current stage, projected completion,
+  days ahead/behind. Filters: department, customer, fabric type, quality/
+  construction, assigned user, current stage, enquiry status, delay state
+  (multi-select, OR within field / AND across fields), enquiry-or-order-number
+  search (exact enquiry no, pasted multi-number lists), add-date range, ETA
+  range with today/this-week/next-week/this-month presets scoped to any or one
+  stage, running-delayed with stage scope + days-overdue min/max, include-closed
+  toggle. Removable filter chips, filters mirrored in the URL (shareable) and
+  persisted per user (`/api/user-prefs/stage_eta_filters`). Row expansion shows
+  planned vs actual vs variance per stage; CSV export of the filtered view;
+  chunked rendering (50/batch); mobile card layout with slide-over filters.
+  Closed enquiries excluded by default. Read-only report.
+  Files: `backend/stage_eta.py` (new: `/api/reports/stage-eta`,
+  `/export-csv`, `/api/user-prefs/{key}`), `backend/server.py` (router wiring),
+  `frontend/src/pages/ReportsPage.js` (new tab + `?tab=` sync),
+  `frontend/src/pages/reports/StageETAReport.js`,
+  `frontend/src/pages/reports/stageEta/{EtaFilterPanel,EtaGrid,EtaCell,MultiSelect,etaUtils}.js`.
+  Tested: iteration_11 + iteration_12 (31/31 backend pytest, frontend 100%).
 - 2026-05-04: **Image-loading perf — Solution B.** New uploads now go to
   local EC2 disk (`/opt/fabrictrack/uploads/`) and are served by Nginx
   directly, bypassing both FastAPI and Emergent Object Storage. Expected

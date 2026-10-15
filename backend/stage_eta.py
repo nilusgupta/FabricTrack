@@ -200,7 +200,14 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 enq_no = str(r["enquiry_number"] or "").lower()
                 po = (r["po_no"] or "").lower()
                 style = (r["style_no"] or "").lower()
-                if not any(t == enq_no or (po and po.startswith(t)) or (style and style.startswith(t)) for t in num_tokens):
+
+                def _match(t):
+                    if t == enq_no:
+                        return True
+                    if t.isdigit():
+                        return t == po or t == style
+                    return bool((po and po.startswith(t)) or (style and style.startswith(t)))
+                if not any(_match(t) for t in num_tokens):
                     continue
             add_d = _parse_date(r["add_date"])
             if add_from and (not add_d or add_d < add_from):
