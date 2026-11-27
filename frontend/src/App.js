@@ -16,6 +16,7 @@ const ReportsPage = React.lazy(() => import('./pages/ReportsPage'));
 const DepartmentMasterPage = React.lazy(() => import('./pages/DepartmentMasterPage'));
 const CustomerMasterPage = React.lazy(() => import('./pages/CustomerMasterPage'));
 const FabricTypeMasterPage = React.lazy(() => import('./pages/FabricTypeMasterPage'));
+const PlannerPage = React.lazy(() => import('./pages/planner/PlannerPage'));
 
 function PageLoader() {
   return (
@@ -63,6 +64,7 @@ function App() {
             <Route path="/customers" element={<ProtectedRoute><CustomerMasterPage /></ProtectedRoute>} />
             <Route path="/fabric-types" element={<ProtectedRoute><FabricTypeMasterPage /></ProtectedRoute>} />
             <Route path="/users" element={<ProtectedRoute><UsersPage /></ProtectedRoute>} />
+            <Route path="/planner" element={<ProtectedRoute><PlannerPage /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

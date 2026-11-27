@@ -2035,6 +2035,9 @@ from stage_eta import build_router as build_stage_eta_router, build_prefs_router
 app.include_router(build_stage_eta_router(db, get_current_user, get_cached))
 app.include_router(build_prefs_router(db, get_current_user))
 
+from ppt import build_router as build_ppt_router  # noqa: E402
+app.include_router(build_ppt_router(db, get_current_user, require_admin))
+
 # CORS
 app.add_middleware(
     CORSMiddleware,

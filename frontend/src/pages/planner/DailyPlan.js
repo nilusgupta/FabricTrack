@@ -1,0 +1,82 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import api from '../../lib/api';
+import { Button } from '../../components/ui/button';
+import { Input } from '../../components/ui/input';
+import { ChevronLeft, ChevronRight, Download, Printer } from 'lucide-react';
+import { StatusPill } from './StatusPill';
+import { OpDialog } from './OpDialog';
+import { addDays, fmtDay, loadTone, todayISO } from './plannerUtils';
+import { printDailyPlan } from './printPlan';
+import { toast } from 'sonner';
+
+const MachineBlock = ({ m, onOpen }) => {
+  const pct = Math.round((m.load / m.daily_capacity) * 100);
+  return (
+    <div className="border border-zinc-200 rounded-sm bg-white" data-testid={`daily-machine-${m.id}`}>
+      <div className="flex items-center gap-3 px-3 py-2 border-b border-zinc-100">
+        <div className="min-w-0">
+          <div className="font-semibold text-sm text-zinc-900">{m.name}</div>
+          <div className="text-[11px] text-zinc-500">{m.process || '—'}</div>
+        </div>
+        <div className="ml-auto w-40">
+          <div className="h-1.5 bg-zinc-100 rounded-full overflow-hidden"><div className={`h-full ${loadTone(pct)}`} style={{ width: `${Math.min(pct, 100)}%` }} /></div>
+          <div className={`text-[10px] tabular-nums text-right mt-0.5 ${pct > 100 ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>{m.load} / {m.daily_capacity} m · {pct}%</div>
+        </div>
+      </div>
+      {m.items.length === 0 ? <div className="px-3 py-3 text-xs text-zinc-400">No jobs planned</div> : (
+        <div className="divide-y divide-zinc-100">
+          {m.items.map(it => (
+            <button key={it.op_id} type="button" onClick={() => onOpen(it)} data-testid={`daily-item-${it.op_id}`}
+              className="w-full text-left px-3 py-2 grid grid-cols-[1fr_auto] sm:grid-cols-[90px_1fr_110px_80px_90px] gap-x-3 gap-y-0.5 items-center text-xs hover:bg-amber-50/50 transition-colors">
+              <span className="font-mono text-zinc-500">{it.job_no}</span>
+              <span className="min-w-0 truncate"><b className="text-zinc-800">{it.design_no}</b> <span className="text-zinc-500">· {it.customer_name || '—'} · {it.fabric_type || '—'}{it.colourways ? ` · ${it.colourways} cw` : ''}</span></span>
+              <span className="tabular-nums text-zinc-700">{it.metres} m{it.actual_metres ? <span className="text-zinc-400"> / {it.actual_metres}</span> : ''}</span>
+              <span className="text-zinc-500">Stage {it.seq + 1}/{it.total_ops}</span>
+              <StatusPill status={it.status} />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default function DailyPlan({ machines, refreshKey, onChanged }) {
+  const [day, setDay] = useState(todayISO());
+  const [data, setData] = useState([]);
+  const [open, setOpen] = useState(null);
+
+  const load = useCallback(async () => {
+    const res = await api.get('/ppt/daily', { params: { day } });
+    setData(res.data);
+  }, [day]);
+  useEffect(() => { load(); }, [load, refreshKey]);
+
+  const exportXlsx = async () => {
+    try {
+      const res = await api.get('/ppt/daily/export', { params: { day }, responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `print-plan-${day}.xlsx`; a.click();
+      URL.revokeObjectURL(url);
+    } catch { toast.error('Export failed'); }
+  };
+
+  return (
+    <div className="space-y-3" data-testid="daily-plan">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" size="icon" className="rounded-sm h-9 w-9" onClick={() => setDay(addDays(day, -1))} data-testid="daily-prev"><ChevronLeft className="w-4 h-4" /></Button>
+        <Input type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} className="w-40 h-9" data-testid="daily-date" />
+        <Button variant="outline" size="icon" className="rounded-sm h-9 w-9" onClick={() => setDay(addDays(day, 1))} data-testid="daily-next"><ChevronRight className="w-4 h-4" /></Button>
+        <span className="text-sm font-semibold text-zinc-700 ml-1">{fmtDay(day)}</span>
+        <div className="ml-auto flex gap-2">
+          <Button variant="outline" size="sm" className="rounded-sm" onClick={() => printDailyPlan(day, data)} data-testid="daily-print-btn"><Printer className="w-4 h-4 mr-1.5" /> Print</Button>
+          <Button size="sm" className="rounded-sm" onClick={exportXlsx} data-testid="daily-export-btn"><Download className="w-4 h-4 mr-1.5" /> Excel</Button>
+        </div>
+      </div>
+      <div className="grid gap-3 lg:grid-cols-2">{data.map(m => <MachineBlock key={m.id} m={m} onOpen={setOpen} />)}</div>
+      {data.length === 0 && <div className="py-16 text-center text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-sm">No machines yet.</div>}
+      <OpDialog item={open} machines={machines} onClose={() => setOpen(null)} onSaved={() => { load(); onChanged(); }} />
+    </div>
+  );
+}

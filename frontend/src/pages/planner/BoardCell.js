@@ -1,0 +1,50 @@
+import React, { useState } from 'react';
+import { loadTone } from './plannerUtils';
+
+const CHIP = {
+  planned: 'bg-white border-zinc-300',
+  in_progress: 'bg-sky-50 border-sky-400',
+  done: 'bg-emerald-50 border-emerald-400 opacity-70',
+  on_hold: 'bg-amber-50 border-amber-400',
+  rejected: 'bg-rose-50 border-rose-400',
+};
+
+const Chip = ({ it, onOpen }) => (
+  <div
+    draggable={it.status !== 'done'}
+    onDragStart={e => e.dataTransfer.setData('text/plain', JSON.stringify({ job_id: it.job_id, op_id: it.op_id }))}
+    onClick={() => onOpen(it)}
+    title={`${it.job_no} · ${it.design_no} · ${it.customer_name}\nStage ${it.seq + 1}/${it.total_ops} · ${it.metres} m`}
+    data-testid={`board-chip-${it.op_id}-${it.date}`}
+    className={`border-l-2 border rounded-sm px-1.5 py-1 text-[10px] leading-tight cursor-grab active:cursor-grabbing hover:shadow-sm transition-shadow ${CHIP[it.status] || CHIP.planned}`}
+  >
+    <div className="flex justify-between gap-1">
+      <span className="font-semibold text-zinc-800 truncate">{it.design_no}</span>
+      {it.priority === 'high' && <span className="text-rose-600 font-bold">!</span>}
+    </div>
+    <div className="text-zinc-500 tabular-nums">{it.metres} m · {it.seq + 1}/{it.total_ops}</div>
+  </div>
+);
+
+export const BoardCell = ({ machine, day, cell, off, onOpen, onDrop }) => {
+  const [over, setOver] = useState(false);
+  const load = cell?.load || 0;
+  const pct = Math.round((load / machine.daily_capacity) * 100);
+  return (
+    <td
+      onDragOver={e => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={e => { e.preventDefault(); setOver(false); onDrop(JSON.parse(e.dataTransfer.getData('text/plain')), machine.id, day); }}
+      data-testid={`board-cell-${machine.id}-${day}`}
+      className={`align-top border-l border-b border-zinc-100 p-1 w-[120px] min-w-[120px] transition-colors ${off ? 'bg-zinc-50 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(0,0,0,0.03)_6px,rgba(0,0,0,0.03)_12px)]' : ''} ${over ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
+    >
+      {load > 0 && (
+        <div className="mb-1" data-testid={`board-load-${machine.id}-${day}`}>
+          <div className="h-1 bg-zinc-100 rounded-full overflow-hidden"><div className={`h-full ${loadTone(pct)}`} style={{ width: `${Math.min(pct, 100)}%` }} /></div>
+          <div className={`text-[9px] tabular-nums mt-0.5 ${pct > 100 ? 'text-rose-600 font-semibold' : 'text-zinc-400'}`}>{load} / {machine.daily_capacity} m · {pct}%</div>
+        </div>
+      )}
+      <div className="space-y-1">{(cell?.items || []).map(it => <Chip key={`${it.op_id}-${it.date}`} it={it} onOpen={onOpen} />)}</div>
+    </td>
+  );
+};

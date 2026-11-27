@@ -1,0 +1,88 @@
+import React, { useState } from 'react';
+import api from '../../lib/api';
+import { Button } from '../../components/ui/button';
+import { Input } from '../../components/ui/input';
+import { Label } from '../../components/ui/label';
+import { Switch } from '../../components/ui/switch';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
+import { Plus, Edit2, Trash2 } from 'lucide-react';
+import { WEEKDAYS } from './plannerUtils';
+import { toast } from 'sonner';
+
+const EMPTY = { name: '', process: '', daily_capacity: '', off_days: [6], order: 0, is_active: true };
+
+export default function MachinesTab({ machines, isAdmin, onChanged }) {
+  const [form, setForm] = useState(null);
+  const [editId, setEditId] = useState(null);
+
+  const openNew = () => { setEditId(null); setForm({ ...EMPTY, order: machines.length }); };
+  const openEdit = (m) => { setEditId(m.id); setForm({ ...m }); };
+  const toggleDay = (i) => setForm(f => ({ ...f, off_days: f.off_days.includes(i) ? f.off_days.filter(d => d !== i) : [...f.off_days, i] }));
+
+  const save = async (e) => {
+    e.preventDefault();
+    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity), off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active };
+    try {
+      if (editId) await api.put(`/ppt/machines/${editId}`, body); else await api.post('/ppt/machines', body);
+      toast.success('Machine saved'); setForm(null); onChanged();
+    } catch (err) { toast.error(err.response?.data?.detail || 'Failed to save'); }
+  };
+
+  const remove = async (m) => {
+    if (!window.confirm(`Delete ${m.name}?`)) return;
+    try { await api.delete(`/ppt/machines/${m.id}`); toast.success('Deleted'); onChanged(); }
+    catch (err) { toast.error(err.response?.data?.detail || 'Failed'); }
+  };
+
+  return (
+    <div className="space-y-3" data-testid="machines-tab">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-zinc-500">Machines in route order. Capacity is metres per working day.</p>
+        {isAdmin && <Button size="sm" className="rounded-sm" onClick={openNew} data-testid="add-machine-btn"><Plus className="w-4 h-4 mr-1" /> Add machine</Button>}
+      </div>
+      <div className="border border-zinc-200 rounded-sm bg-white divide-y divide-zinc-100">
+        {machines.map(m => (
+          <div key={m.id} className="flex items-center gap-3 px-3 py-2.5 text-sm" data-testid={`machine-row-${m.id}`}>
+            <span className="w-6 text-xs text-zinc-400 tabular-nums">{m.order}</span>
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold text-zinc-800">{m.name} {!m.is_active && <span className="text-[10px] text-zinc-400 font-normal">(inactive)</span>}</div>
+              <div className="text-xs text-zinc-500">{m.process || '—'} · off: {(m.off_days || []).map(d => WEEKDAYS[d]).join(', ') || 'none'}</div>
+            </div>
+            <span className="font-mono text-xs text-zinc-700">{m.daily_capacity} m/day</span>
+            {isAdmin && <>
+              <Button variant="ghost" size="icon" onClick={() => openEdit(m)} data-testid={`edit-machine-${m.id}`}><Edit2 className="w-4 h-4" /></Button>
+              <Button variant="ghost" size="icon" onClick={() => remove(m)} data-testid={`delete-machine-${m.id}`}><Trash2 className="w-4 h-4 text-rose-500" /></Button>
+            </>}
+          </div>
+        ))}
+        {machines.length === 0 && <div className="px-3 py-8 text-center text-sm text-zinc-400">No machines yet.</div>}
+      </div>
+      <Dialog open={!!form} onOpenChange={o => !o && setForm(null)}>
+        <DialogContent className="max-w-md rounded-sm" data-testid="machine-dialog">
+          <DialogHeader><DialogTitle>{editId ? 'Edit machine' : 'Add machine'}</DialogTitle></DialogHeader>
+          {form && (
+            <form onSubmit={save} className="space-y-3">
+              <div><Label>Name</Label><Input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} data-testid="machine-name-input" /></div>
+              <div className="grid grid-cols-3 gap-2">
+                <div className="col-span-2"><Label>Process</Label><Input placeholder="Printing, Steaming…" value={form.process} onChange={e => setForm({ ...form, process: e.target.value })} data-testid="machine-process-input" /></div>
+                <div><Label>Order</Label><Input type="number" value={form.order} onChange={e => setForm({ ...form, order: e.target.value })} data-testid="machine-order-input" /></div>
+              </div>
+              <div><Label>Daily capacity (m)</Label><Input required type="number" min="1" value={form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
+              <div>
+                <Label>Off days</Label>
+                <div className="flex gap-1 mt-1">
+                  {WEEKDAYS.map((d, i) => (
+                    <button key={d} type="button" onClick={() => toggleDay(i)} data-testid={`machine-off-${i}`}
+                      className={`flex-1 text-xs py-1.5 border rounded-sm ${form.off_days.includes(i) ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200'}`}>{d}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-2"><Switch checked={form.is_active} onCheckedChange={v => setForm({ ...form, is_active: v })} data-testid="machine-active-switch" /><Label>Active</Label></div>
+              <Button type="submit" className="w-full rounded-sm" data-testid="machine-save-btn">Save</Button>
+            </form>
+          )}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,405 @@
+"""PPT (Production Planning & Tracking) for digital printing: machines with daily
+capacity, multi-stage jobs auto-scheduled across machines, board, daily plan."""
+import io
+import secrets
+from datetime import datetime, timezone, timedelta, date
+from typing import Optional, List, Dict
+
+from fastapi import APIRouter, Request, HTTPException, Query
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+OP_STATUSES = ["planned", "in_progress", "done", "on_hold", "rejected"]
+MAX_SCAN_DAYS = 400
+
+
+class MachineIn(BaseModel):
+    name: str
+    process: str = ""
+    daily_capacity: float = Field(gt=0)
+    off_days: List[int] = [6]
+    order: int = 0
+    is_active: bool = True
+
+
+class JobIn(BaseModel):
+    design_no: str
+    customer_name: str = ""
+    fabric_type: str = ""
+    colourways: str = ""
+    metres: float = Field(gt=0)
+    start_date: str
+    due_date: str = ""
+    priority: str = "normal"
+    remarks: str = ""
+    enquiry_id: str = ""
+    route: List[str] = Field(min_length=1)
+
+
+class JobUpdate(BaseModel):
+    design_no: Optional[str] = None
+    customer_name: Optional[str] = None
+    fabric_type: Optional[str] = None
+    colourways: Optional[str] = None
+    due_date: Optional[str] = None
+    priority: Optional[str] = None
+    remarks: Optional[str] = None
+
+
+class OpUpdate(BaseModel):
+    status: Optional[str] = None
+    actual_metres: Optional[float] = None
+    remarks: Optional[str] = None
+
+
+class OpMove(BaseModel):
+    date: str
+    machine_id: Optional[str] = None
+    cascade: bool = True
+
+
+def _d(value: str) -> date:
+    try:
+        return date.fromisoformat(value[:10])
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail=f"Invalid date: {value}")
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _op_end(op) -> Optional[date]:
+    return max((_d(p["date"]) for p in op.get("planned", [])), default=None)
+
+
+def _job_summary(job, today: date):
+    ops = job.get("ops", [])
+    done = sum(1 for o in ops if o["status"] == "done")
+    ends = [e for e in (_op_end(o) for o in ops) if e]
+    projected = max(ends) if ends else None
+    if ops and done == len(ops):
+        status = "completed"
+    elif any(o["status"] == "on_hold" for o in ops):
+        status = "on_hold"
+    elif any(o["status"] == "rejected" for o in ops):
+        status = "rejected"
+    elif any(o["status"] in ("in_progress", "done") for o in ops):
+        status = "in_progress"
+    else:
+        status = "planned"
+    due = _d(job["due_date"]) if job.get("due_date") else None
+    late = bool(due and status != "completed" and ((projected and projected > due) or today > due))
+    job["status"] = status
+    job["ops_done"] = done
+    job["projected_end"] = projected.isoformat() if projected else ""
+    job["is_late"] = late
+    return job
+
+
+def build_router(db, get_current_user, require_admin) -> APIRouter:
+    router = APIRouter(prefix="/api/ppt")
+
+    async def _machines(active_only=False) -> List[Dict]:
+        q = {"is_active": True} if active_only else {}
+        return await db.ppt_machines.find(q, {"_id": 0}).sort([("order", 1), ("name", 1)]).to_list(500)
+
+    async def _loads(exclude_op_ids=()) -> Dict:
+        loads: Dict = {}
+        async for job in db.ppt_jobs.find({"ops.status": {"$ne": "done"}}, {"_id": 0, "ops": 1}):
+            for op in job["ops"]:
+                if op["status"] == "done" or op["id"] in exclude_op_ids:
+                    continue
+                for p in op.get("planned", []):
+                    key = (op["machine_id"], p["date"])
+                    loads[key] = loads.get(key, 0) + p["metres"]
+        return loads
+
+    def _allocate(metres, machine, earliest: date, loads):
+        out, remaining, d = [], metres, earliest
+        cap = machine["daily_capacity"]
+        off = set(machine.get("off_days", []))
+        for _ in range(MAX_SCAN_DAYS):
+            if remaining <= 0:
+                break
+            if d.weekday() not in off:
+                key = (machine["id"], d.isoformat())
+                free = cap - loads.get(key, 0)
+                if free > 0:
+                    take = round(min(free, remaining), 2)
+                    out.append({"date": d.isoformat(), "metres": take})
+                    loads[key] = loads.get(key, 0) + take
+                    remaining = round(remaining - take, 2)
+                    if remaining <= 0:
+                        break
+            d += timedelta(days=1)
+        if remaining > 0:
+            out.append({"date": d.isoformat(), "metres": remaining})
+        return out
+
+    async def _schedule(job, from_seq=0, first_date: Optional[date] = None, machine_override=None):
+        machines = {m["id"]: m for m in await _machines()}
+        ops = job["ops"]
+        loads = await _loads({o["id"] for o in ops[from_seq:] if o["status"] != "done"})
+        start = _d(job["start_date"])
+        prev_end = _op_end(ops[from_seq - 1]) if from_seq > 0 else None
+        for i in range(from_seq, len(ops)):
+            op = ops[i]
+            if i == from_seq and machine_override:
+                op["machine_id"] = machine_override
+            if op["status"] == "done":
+                prev_end = _op_end(op) or prev_end
+                continue
+            machine = machines.get(op["machine_id"])
+            if not machine:
+                raise HTTPException(status_code=400, detail="Machine not found in route")
+            earliest = first_date if (i == from_seq and first_date) else max(start, prev_end + timedelta(days=1) if prev_end else start)
+            op["planned"] = _allocate(job["metres"], machine, earliest, loads)
+            prev_end = _op_end(op)
+        return job
+
+    async def _get_job(job_id):
+        job = await db.ppt_jobs.find_one({"id": job_id}, {"_id": 0})
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return job
+
+    async def _save(job):
+        job["updated_at"] = _now()
+        _job_summary(job, date.today())
+        await db.ppt_jobs.replace_one({"id": job["id"]}, job)
+        return job
+
+    # ---------- machines ----------
+    @router.get("/machines")
+    async def list_machines(request: Request):
+        await get_current_user(request)
+        return await _machines()
+
+    @router.post("/machines")
+    async def create_machine(body: MachineIn, request: Request):
+        await require_admin(request)
+        if await db.ppt_machines.find_one({"name": body.name}):
+            raise HTTPException(status_code=400, detail="Machine already exists")
+        doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_at": _now()}
+        await db.ppt_machines.insert_one(doc)
+        doc.pop("_id", None)
+        return doc
+
+    @router.put("/machines/{machine_id}")
+    async def update_machine(machine_id: str, body: MachineIn, request: Request):
+        await require_admin(request)
+        res = await db.ppt_machines.update_one({"id": machine_id}, {"$set": body.model_dump()})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Machine not found")
+        return await db.ppt_machines.find_one({"id": machine_id}, {"_id": 0})
+
+    @router.delete("/machines/{machine_id}")
+    async def delete_machine(machine_id: str, request: Request):
+        await require_admin(request)
+        if await db.ppt_jobs.find_one({"ops": {"$elemMatch": {"machine_id": machine_id, "status": {"$ne": "done"}}}}):
+            raise HTTPException(status_code=400, detail="Machine has open jobs; deactivate it instead")
+        await db.ppt_machines.delete_one({"id": machine_id})
+        return {"ok": True}
+
+    # ---------- jobs ----------
+    @router.get("/jobs")
+    async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None):
+        await get_current_user(request)
+        q = {}
+        if search:
+            rx = {"$regex": search, "$options": "i"}
+            q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]
+        jobs = await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+        today = date.today()
+        jobs = [_job_summary(j, today) for j in jobs]
+        if status:
+            jobs = [j for j in jobs if (status == "late" and j["is_late"]) or j["status"] == status]
+        return jobs
+
+    @router.get("/jobs/{job_id}")
+    async def get_job(job_id: str, request: Request):
+        await get_current_user(request)
+        return _job_summary(await _get_job(job_id), date.today())
+
+    @router.post("/jobs")
+    async def create_job(body: JobIn, request: Request):
+        user = await get_current_user(request)
+        _d(body.start_date)
+        counter = await db.counters.find_one_and_update(
+            {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
+        image_path, enquiry_number = "", ""
+        if body.enquiry_id:
+            enq = await db.enquiries.find_one({"id": body.enquiry_id}, {"_id": 0, "image_path": 1, "enquiry_number": 1})
+            if enq:
+                image_path, enquiry_number = enq.get("image_path", ""), enq.get("enquiry_number", "")
+        job = {
+            "id": secrets.token_hex(10), "job_no": f"PPT-{counter['seq']:04d}",
+            **body.model_dump(exclude={"route"}), "image_path": image_path, "enquiry_number": enquiry_number,
+            "ops": [{"id": secrets.token_hex(6), "seq": i, "machine_id": mid, "status": "planned",
+                     "planned": [], "actual_metres": 0, "remarks": "", "updated_at": "", "updated_by": ""}
+                    for i, mid in enumerate(body.route)],
+            "created_by": user.get("name", ""), "created_at": _now(),
+        }
+        await _schedule(job)
+        await db.ppt_jobs.insert_one(job)
+        job.pop("_id", None)
+        return _job_summary(job, date.today())
+
+    @router.put("/jobs/{job_id}")
+    async def update_job(job_id: str, body: JobUpdate, request: Request):
+        await get_current_user(request)
+        job = await _get_job(job_id)
+        job.update({k: v for k, v in body.model_dump().items() if v is not None})
+        return await _save(job)
+
+    @router.post("/jobs/{job_id}/reschedule")
+    async def reschedule_job(job_id: str, request: Request):
+        await get_current_user(request)
+        job = await _get_job(job_id)
+        first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done"), None)
+        if first_open is None:
+            return _job_summary(job, date.today())
+        today = date.today()
+        earliest = max(_d(job["start_date"]), today)
+        prev_end = _op_end(job["ops"][first_open - 1]) if first_open > 0 else None
+        if prev_end:
+            earliest = max(earliest, prev_end + timedelta(days=1))
+        await _schedule(job, first_open, earliest)
+        return await _save(job)
+
+    @router.delete("/jobs/{job_id}")
+    async def delete_job(job_id: str, request: Request):
+        await require_admin(request)
+        await db.ppt_jobs.delete_one({"id": job_id})
+        return {"ok": True}
+
+    @router.put("/jobs/{job_id}/ops/{op_id}")
+    async def update_op(job_id: str, op_id: str, body: OpUpdate, request: Request):
+        user = await get_current_user(request)
+        job = await _get_job(job_id)
+        op = next((o for o in job["ops"] if o["id"] == op_id), None)
+        if not op:
+            raise HTTPException(status_code=404, detail="Stage not found")
+        if body.status is not None:
+            if body.status not in OP_STATUSES:
+                raise HTTPException(status_code=400, detail="Invalid status")
+            op["status"] = body.status
+        if body.actual_metres is not None:
+            op["actual_metres"] = body.actual_metres
+        if body.remarks is not None:
+            op["remarks"] = body.remarks
+        op["updated_at"], op["updated_by"] = _now(), user.get("name", "")
+        return await _save(job)
+
+    @router.put("/jobs/{job_id}/ops/{op_id}/move")
+    async def move_op(job_id: str, op_id: str, body: OpMove, request: Request):
+        await get_current_user(request)
+        job = await _get_job(job_id)
+        idx = next((i for i, o in enumerate(job["ops"]) if o["id"] == op_id), None)
+        if idx is None:
+            raise HTTPException(status_code=404, detail="Stage not found")
+        if job["ops"][idx]["status"] == "done":
+            raise HTTPException(status_code=400, detail="Completed stages cannot be moved")
+        if body.machine_id and not await db.ppt_machines.find_one({"id": body.machine_id}):
+            raise HTTPException(status_code=400, detail="Machine not found")
+        if body.cascade:
+            await _schedule(job, idx, _d(body.date), body.machine_id)
+        else:
+            snapshot = job["ops"]
+            job["ops"] = snapshot[: idx + 1]
+            await _schedule(job, idx, _d(body.date), body.machine_id)
+            job["ops"] = job["ops"] + snapshot[idx + 1:]
+        return await _save(job)
+
+    # ---------- board & daily ----------
+    async def _allocations(d_from: date, d_to: date):
+        f, t = d_from.isoformat(), d_to.isoformat()
+        items = []
+        async for job in db.ppt_jobs.find({"ops.planned.date": {"$gte": f, "$lte": t}}, {"_id": 0}):
+            for op in job["ops"]:
+                for p in op.get("planned", []):
+                    if f <= p["date"] <= t:
+                        items.append({
+                            "job_id": job["id"], "job_no": job["job_no"], "design_no": job["design_no"],
+                            "customer_name": job.get("customer_name", ""), "fabric_type": job.get("fabric_type", ""),
+                            "colourways": job.get("colourways", ""), "priority": job.get("priority", "normal"),
+                            "image_path": job.get("image_path", ""), "job_metres": job["metres"],
+                            "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
+                            "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],
+                            "status": op["status"], "actual_metres": op.get("actual_metres", 0),
+                            "remarks": op.get("remarks", ""), "due_date": job.get("due_date", ""),
+                        })
+        return items
+
+    @router.get("/board")
+    async def board(request: Request, start: str = Query(...), days: int = Query(14, ge=1, le=62)):
+        await get_current_user(request)
+        d0 = _d(start)
+        d1 = d0 + timedelta(days=days - 1)
+        machines = await _machines(active_only=True)
+        items = await _allocations(d0, d1)
+        cells: Dict[str, Dict] = {}
+        for it in items:
+            c = cells.setdefault(f"{it['machine_id']}|{it['date']}", {"load": 0, "items": []})
+            c["load"] = round(c["load"] + it["metres"], 2)
+            c["items"].append(it)
+        return {"machines": machines, "days": [(d0 + timedelta(days=i)).isoformat() for i in range(days)], "cells": cells}
+
+    async def _daily(day: str):
+        d = _d(day)
+        machines = await _machines()
+        items = await _allocations(d, d)
+        by_m = {m["id"]: {**m, "items": [], "load": 0} for m in machines}
+        for it in items:
+            m = by_m.get(it["machine_id"])
+            if m:
+                m["items"].append(it)
+                m["load"] = round(m["load"] + it["metres"], 2)
+        for m in by_m.values():
+            m["items"].sort(key=lambda x: (x["priority"] != "high", x["job_no"]))
+        return [m for m in by_m.values() if m["is_active"] or m["items"]]
+
+    @router.get("/daily")
+    async def daily(request: Request, day: str = Query(...)):
+        await get_current_user(request)
+        return await _daily(day)
+
+    @router.get("/daily/export")
+    async def daily_export(request: Request, day: str = Query(...)):
+        await get_current_user(request)
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        data = await _daily(day)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = f"Plan {day}"
+        ws.append([f"Daily Print Plan — {day}"])
+        ws["A1"].font = Font(bold=True, size=14)
+        ws.append([])
+        headers = ["Machine", "Process", "Job No", "Design No", "Customer", "Fabric", "Colourways",
+                   "Stage", "Planned m", "Actual m", "Status", "Due", "Remarks"]
+        for m in data:
+            ws.append([f"{m['name']}  ({m['load']} / {m['daily_capacity']} m)"])
+            ws.cell(ws.max_row, 1).font = Font(bold=True)
+            ws.append(headers)
+            for c in ws[ws.max_row]:
+                c.font = Font(bold=True)
+                c.fill = PatternFill("solid", fgColor="E4E4E7")
+            for it in m["items"]:
+                ws.append([m["name"], m.get("process", ""), it["job_no"], it["design_no"], it["customer_name"],
+                           it["fabric_type"], it["colourways"], f"{it['seq'] + 1}/{it['total_ops']}", it["metres"],
+                           it["actual_metres"] or "", it["status"].replace("_", " "), it["due_date"], it["remarks"]])
+            if not m["items"]:
+                ws.append(["", "", "No jobs planned"])
+            ws.append([])
+        for col, w in zip("ABCDEFGHIJKLM", [18, 14, 11, 14, 20, 16, 14, 8, 10, 10, 12, 11, 24]):
+            ws.column_dimensions[col].width = w
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(
+            buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="print-plan-{day}.xlsx"'})
+
+    return router

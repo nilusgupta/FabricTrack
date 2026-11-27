@@ -19,12 +19,14 @@ import {
   Shirt,
   Bell,
   Check,
-  Fingerprint
+  Fingerprint,
+  CalendarRange
 } from 'lucide-react';
 
 const NAV_ITEMS = [
   { path: '/', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/enquiries', label: 'Enquiries', icon: FileText },
+  { path: '/planner', label: 'PPT Planner', icon: CalendarRange },
   { path: '/stages', label: 'Stage Master', icon: Layers, adminOnly: true },
   { path: '/departments', label: 'Departments', icon: Building2, adminOnly: true },
   { path: '/customers', label: 'Customers', icon: UserCircle, adminOnly: true },
