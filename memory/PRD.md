@@ -212,3 +212,13 @@
   never propagated). Fix: bypass interceptor entirely for auth endpoints
   (`/auth/refresh`, `/auth/login`, `/auth/logout`, `/auth/me`) and only redirect
   to `/login` if not already there. Requires `npm run build` + Nginx reload on EC2.
+
+- 2026-11: Stage ETA report — fabric thumbnail moved into the frozen Enquiry column (desktop) + mobile cards.
+- 2026-11: PPT Planner (Production Planning & Tracking for digital printing) at /planner.
+  Backend `backend/ppt.py` (/api/ppt/*): machines master (process, daily capacity m, off days, order, active),
+  jobs (PPT-000N, design/customer/fabric/colourways/metres/start/due/priority, optional enquiry link -> image),
+  route = ordered machine stages; forward auto-scheduling on free machine capacity (splits across days, skips off days,
+  next stage starts day after previous ends, capacity shared across jobs), move stage (date/machine, cascades later stages,
+  blocked before previous stage end), re-plan from today, stage status (planned/running/done/on hold/rejected, actual m, remarks),
+  board (machines x days with load %), daily plan, Excel export (openpyxl). Frontend `src/pages/planner/*`: Board with drag-drop,
+  Daily plan (print + Excel), Jobs (filters, new job w/ route builder, detail sheet), Machines. Tested iteration_13 (16/16 backend).

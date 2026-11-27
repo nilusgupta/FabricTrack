@@ -30,7 +30,7 @@ const MachineBlock = ({ m, onOpen }) => {
               className="w-full text-left px-3 py-2 grid grid-cols-[1fr_auto] sm:grid-cols-[90px_1fr_110px_80px_90px] gap-x-3 gap-y-0.5 items-center text-xs hover:bg-amber-50/50 transition-colors">
               <span className="font-mono text-zinc-500">{it.job_no}</span>
               <span className="min-w-0 truncate"><b className="text-zinc-800">{it.design_no}</b> <span className="text-zinc-500">· {it.customer_name || '—'} · {it.fabric_type || '—'}{it.colourways ? ` · ${it.colourways} cw` : ''}</span></span>
-              <span className="tabular-nums text-zinc-700">{it.metres} m{it.actual_metres ? <span className="text-zinc-400"> / {it.actual_metres}</span> : ''}</span>
+              <span className="tabular-nums text-zinc-700">{it.metres} m today{it.actual_metres ? <span className="block text-[10px] text-zinc-400">stage actual {it.actual_metres} m</span> : ''}</span>
               <span className="text-zinc-500">Stage {it.seq + 1}/{it.total_ops}</span>
               <StatusPill status={it.status} />
             </button>

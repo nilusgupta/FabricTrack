@@ -1,9 +1,10 @@
 """PPT (Production Planning & Tracking) for digital printing: machines with daily
 capacity, multi-stage jobs auto-scheduled across machines, board, daily plan."""
 import io
+import re
 import secrets
 from datetime import datetime, timezone, timedelta, date
-from typing import Optional, List, Dict
+from typing import Optional, List, Dict, Literal
 
 from fastapi import APIRouter, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -17,7 +18,7 @@ class MachineIn(BaseModel):
     name: str
     process: str = ""
     daily_capacity: float = Field(gt=0)
-    off_days: List[int] = [6]
+    off_days: List[int] = Field(default=[6])
     order: int = 0
     is_active: bool = True
 
@@ -30,7 +31,7 @@ class JobIn(BaseModel):
     metres: float = Field(gt=0)
     start_date: str
     due_date: str = ""
-    priority: str = "normal"
+    priority: Literal["normal", "high"] = "normal"
     remarks: str = ""
     enquiry_id: str = ""
     route: List[str] = Field(min_length=1)
@@ -42,7 +43,7 @@ class JobUpdate(BaseModel):
     fabric_type: Optional[str] = None
     colourways: Optional[str] = None
     due_date: Optional[str] = None
-    priority: Optional[str] = None
+    priority: Optional[Literal["normal", "high"]] = None
     remarks: Optional[str] = None
 
 
@@ -106,7 +107,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def _loads(exclude_op_ids=()) -> Dict:
         loads: Dict = {}
-        async for job in db.ppt_jobs.find({"ops.status": {"$ne": "done"}}, {"_id": 0, "ops": 1}):
+        async for job in db.ppt_jobs.find({"ops": {"$elemMatch": {"status": {"$ne": "done"}}}}, {"_id": 0, "ops": 1}):
             for op in job["ops"]:
                 if op["status"] == "done" or op["id"] in exclude_op_ids:
                     continue
@@ -170,6 +171,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await db.ppt_jobs.replace_one({"id": job["id"]}, job)
         return job
 
+    def _check_machine(body: MachineIn):
+        if any(d not in range(7) for d in body.off_days):
+            raise HTTPException(status_code=400, detail="Off days must be 0 (Mon) to 6 (Sun)")
+        body.off_days = sorted(set(body.off_days))
+
     # ---------- machines ----------
     @router.get("/machines")
     async def list_machines(request: Request):
@@ -179,6 +185,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.post("/machines")
     async def create_machine(body: MachineIn, request: Request):
         await require_admin(request)
+        _check_machine(body)
         if await db.ppt_machines.find_one({"name": body.name}):
             raise HTTPException(status_code=400, detail="Machine already exists")
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_at": _now()}
@@ -189,6 +196,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.put("/machines/{machine_id}")
     async def update_machine(machine_id: str, body: MachineIn, request: Request):
         await require_admin(request)
+        _check_machine(body)
+        if await db.ppt_machines.find_one({"name": body.name, "id": {"$ne": machine_id}}):
+            raise HTTPException(status_code=400, detail="Machine already exists")
         res = await db.ppt_machines.update_one({"id": machine_id}, {"$set": body.model_dump()})
         if not res.matched_count:
             raise HTTPException(status_code=404, detail="Machine not found")
@@ -208,7 +218,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await get_current_user(request)
         q = {}
         if search:
-            rx = {"$regex": search, "$options": "i"}
+            rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]
         jobs = await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
         today = date.today()
@@ -226,15 +236,13 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def create_job(body: JobIn, request: Request):
         user = await get_current_user(request)
         _d(body.start_date)
-        counter = await db.counters.find_one_and_update(
-            {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
         image_path, enquiry_number = "", ""
         if body.enquiry_id:
             enq = await db.enquiries.find_one({"id": body.enquiry_id}, {"_id": 0, "image_path": 1, "enquiry_number": 1})
             if enq:
                 image_path, enquiry_number = enq.get("image_path", ""), enq.get("enquiry_number", "")
         job = {
-            "id": secrets.token_hex(10), "job_no": f"PPT-{counter['seq']:04d}",
+            "id": secrets.token_hex(10), "job_no": "",
             **body.model_dump(exclude={"route"}), "image_path": image_path, "enquiry_number": enquiry_number,
             "ops": [{"id": secrets.token_hex(6), "seq": i, "machine_id": mid, "status": "planned",
                      "planned": [], "actual_metres": 0, "remarks": "", "updated_at": "", "updated_by": ""}
@@ -242,6 +250,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             "created_by": user.get("name", ""), "created_at": _now(),
         }
         await _schedule(job)
+        counter = await db.counters.find_one_and_update(
+            {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
+        job["job_no"] = f"PPT-{counter['seq']:04d}"
         await db.ppt_jobs.insert_one(job)
         job.pop("_id", None)
         return _job_summary(job, date.today())
@@ -301,8 +312,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=404, detail="Stage not found")
         if job["ops"][idx]["status"] == "done":
             raise HTTPException(status_code=400, detail="Completed stages cannot be moved")
-        if body.machine_id and not await db.ppt_machines.find_one({"id": body.machine_id}):
-            raise HTTPException(status_code=400, detail="Machine not found")
+        if body.machine_id and not await db.ppt_machines.find_one({"id": body.machine_id, "is_active": True}):
+            raise HTTPException(status_code=400, detail="Machine not found or inactive")
+        prev_end = _op_end(job["ops"][idx - 1]) if idx > 0 else None
+        if prev_end and _d(body.date) <= prev_end:
+            raise HTTPException(status_code=400, detail=f"Previous stage finishes {prev_end.isoformat()}; pick a later date")
         if body.cascade:
             await _schedule(job, idx, _d(body.date), body.machine_id)
         else:

@@ -1,6 +1,6 @@
 export const OP_STATUS = {
   planned: { label: 'Planned', cls: 'bg-zinc-100 text-zinc-700 border-zinc-300' },
-  in_progress: { label: 'Printing', cls: 'bg-sky-50 text-sky-800 border-sky-300' },
+  in_progress: { label: 'Running', cls: 'bg-sky-50 text-sky-800 border-sky-300' },
   done: { label: 'Done', cls: 'bg-emerald-50 text-emerald-800 border-emerald-300' },
   on_hold: { label: 'On hold', cls: 'bg-amber-50 text-amber-800 border-amber-300' },
   rejected: { label: 'Rejected', cls: 'bg-rose-50 text-rose-800 border-rose-300' },

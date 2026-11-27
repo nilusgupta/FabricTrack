@@ -46,3 +46,8 @@ notification surface.
 - Daily digest emails (summarises pending stages per user).
 - Mobile PWA polish: install prompt, offline fallback.
 - Automated CI checks (ESLint + Ruff).
+
+## PPT Planner backlog
+- P1: Holiday calendar (factory-wide closed dates) for scheduling
+- P1: Route templates (save common machine sequences per fabric/process)
+- P2: Machine utilisation report & late-job alerts; operator assignment per stage

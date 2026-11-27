@@ -1,0 +1,45 @@
+{
+  "summary": "PPT Planner (backend /api/ppt/* + /planner UI) tested end-to-end. Backend 14/16 pytest pass using isolated TEST_ machines on future dates (exact capacity split/off-day/next-day-after-prev-op/shared-capacity math verified, move cascade, done-op move blocked, reschedule-from-today, late/completed/on_hold derivation, admin-only 403 for non-admin, delete machine blocked w/ open jobs, board/daily/xlsx export). 2 failures: (1) CRITICAL scheduling bug - capacity of jobs that have ANY done stage is ignored, causing overbooking; (2) regex search 500. Frontend: all tabs, board grid/load bars, chip->OpDialog status/actual/remarks save, move via dialog (date+machine), HTML5 drag-drop move, prev/next/today/days selector, daily plan nav/items/print window/Excel download, Jobs search/filters/new job w/ RouteBuilder/detail sheet/re-plan/delete, Machines add/edit (off-days, active switch)/delete + blocked-delete toast all work.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "ppt.py _loads() (affects POST /api/ppt/jobs, move, reschedule)", "issue": "Query {'ops.status': {'$ne': 'done'}} on an array matches only docs where NO op is done, so as soon as any stage of a job is marked done, ALL its remaining planned stages stop counting toward machine load. Repro: job J1 route [A,B] 1200m, mark op A done, then create job on B for same day -> it is booked on the day B is already full (overbooked 1500/1000). Fix: use {'ops': {'$elemMatch': {'status': {'$ne': 'done'}}}} or just drop the filter (per-op check already exists in the loop).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "GET /api/ppt/jobs?search=(", "issue": "Unescaped user input in $regex -> 500. Use re.escape(search)."},
+      {"endpoint": "PUT /api/ppt/jobs/{id}/ops/{op_id}/move", "issue": "No validation that move date >= previous stage end; a later stage can be moved before its predecessor. Also allows moving to inactive machine (then hidden on board since board shows active machines only)."},
+      {"endpoint": "PUT /api/ppt/machines/{id}", "issue": "No duplicate-name check on update (only on create); off_days values not range-validated (0-6)."},
+      {"endpoint": "POST /api/ppt/jobs", "issue": "Job counter increments even if scheduling fails (gaps in PPT-000N); priority not constrained to normal/high."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "JobFormDialog default route", "issue": "Default route = ALL active machines, including both Printing machines (MS JP7 + Kornit Presto), so a new job is scheduled to be printed twice unless user manually removes one. Default should pick one machine per process (e.g. first by order).", "selector": "[data-testid='route-builder']", "priority": "MEDIUM"},
+      {"component": "OP_STATUS label", "issue": "in_progress label is 'Printing' for every stage (shows PRINTING pill on Pretreatment/Steamer stages). Consider 'Running/In progress'.", "selector": "[data-testid='op-status-in_progress']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Jobs > create toast", "issues": ["Toast shows raw ISO date 'finishes 2026-12-08' while elsewhere fmtDay ('08 Dec') is used"]},
+      {"screen": "Machines list", "issues": ["Off days listed in toggle order ('Sun, Sat') - sort them"]},
+      {"screen": "Daily plan item", "issues": ["Shows per-day planned metres vs whole-op actual metres ('300 m / 450') which is confusing when an op spans days"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration13_ppt_planner.py", "/app/test_reports/pytest/pytest_iteration13.xml"],
+  "action_items": [
+    "Fix _loads() Mongo filter in /app/backend/ppt.py (line ~109) so jobs with some done ops still contribute load of open ops",
+    "re.escape the search term in GET /api/ppt/jobs",
+    "RouteBuilder default: one machine per process instead of all active machines",
+    "Optional: validate move date >= previous op end; validate off_days range; unique name on machine update"
+  ],
+  "critical_code_review_comments": [
+    "ppt.py _loads: '$ne' on array field semantics bug (see critical)",
+    "OpDialog move machine select lists only active same-process machines; if current machine is inactive the select shows a different machine than state value",
+    "Hydration warning in console from <option> children wrapper (visual-edit tooling) - harmless"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration13_ppt_planner.py"],
+  "success_rate": {"backend": "87.5% (14/16)", "frontend": "100% of flows functional"},
+  "seed_data_creation": "None persisted. Test-created TEST_ machines/jobs/user deleted by id (pytest teardown + UI delete). Seeded machines and PPT-0001/0002 untouched. Note: job counter advanced to PPT-0007 by test jobs.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=... pytest tests/test_iteration13_ppt_planner.py -n 0 (tests are order-dependent, share module state). Uses TEST_ machines on 2027-03 dates for deterministic capacity math. After fix, test_load_includes_jobs_with_done_ops and test_search_special_chars_no_500 should pass.",
+  "rca of the issue": "MongoDB {'ops.status': {'$ne': 'done'}} matches docs where no array element equals 'done'; intended 'has at least one open op'. Result: once a job's first stage is done, its later stages are invisible to the capacity calculator, so new jobs/moves overbook those machine-days."
+}

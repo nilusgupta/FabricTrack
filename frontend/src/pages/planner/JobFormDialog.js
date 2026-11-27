@@ -5,13 +5,24 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { RouteBuilder } from './RouteBuilder';
-import { todayISO } from './plannerUtils';
+import { fmtDay, todayISO } from './plannerUtils';
 import { toast } from 'sonner';
 
 const blank = (machines) => ({
   design_no: '', customer_name: '', fabric_type: '', colourways: '', metres: '', start_date: todayISO(), due_date: '',
-  priority: 'normal', remarks: '', enquiry_id: '', route: machines.filter(m => m.is_active).map(m => m.id),
+  priority: 'normal', remarks: '', enquiry_id: '', route: defaultRoute(machines),
 });
+
+// First active machine of each process, in machine order.
+const defaultRoute = (machines) => {
+  const seen = new Set();
+  return machines.filter(m => m.is_active).filter(m => {
+    const key = (m.process || '').trim().toLowerCase() || m.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(m => m.id);
+};
 
 const EnquiryLink = ({ onPick }) => {
   const [q, setQ] = useState('');
@@ -51,7 +62,7 @@ export const JobFormDialog = ({ open, machines, onClose, onSaved }) => {
     setBusy(true);
     try {
       const res = await api.post('/ppt/jobs', { ...form, metres: Number(form.metres) });
-      toast.success(`${res.data.job_no} planned — finishes ${res.data.projected_end}`);
+      toast.success(`${res.data.job_no} planned — finishes ${fmtDay(res.data.projected_end)}`);
       onSaved(res.data); onClose();
     } catch (err) { toast.error(err.response?.data?.detail?.[0]?.msg || err.response?.data?.detail || 'Failed to create'); }
     finally { setBusy(false); }

@@ -46,7 +46,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
             <span className="w-6 text-xs text-zinc-400 tabular-nums">{m.order}</span>
             <div className="flex-1 min-w-0">
               <div className="font-semibold text-zinc-800">{m.name} {!m.is_active && <span className="text-[10px] text-zinc-400 font-normal">(inactive)</span>}</div>
-              <div className="text-xs text-zinc-500">{m.process || '—'} · off: {(m.off_days || []).map(d => WEEKDAYS[d]).join(', ') || 'none'}</div>
+              <div className="text-xs text-zinc-500">{m.process || '—'} · off: {[...(m.off_days || [])].sort((a, b) => a - b).map(d => WEEKDAYS[d]).join(', ') || 'none'}</div>
             </div>
             <span className="font-mono text-xs text-zinc-700">{m.daily_capacity} m/day</span>
             {isAdmin && <>
