@@ -54,6 +54,7 @@ export default function PlanBoard({ machines, refreshKey, onChanged }) {
                 {data.days.map(d => (
                   <th key={d} className={`sticky top-0 z-20 border-b border-l border-zinc-200 px-2 py-1.5 text-left font-semibold whitespace-nowrap ${d === today ? 'bg-zinc-900 text-white' : 'bg-zinc-100 text-zinc-600'}`}>
                     <span className="block text-[10px] font-normal opacity-70">{fmtDow(d)}</span>{fmtDay(d)}
+                    {data.holidays?.[d] && !data.holidays[d].machine_ids.length && <span className="block text-[9px] font-semibold text-rose-500 truncate max-w-[110px]" data-testid={`board-holiday-${d}`}>{data.holidays[d].name}</span>}
                   </th>
                 ))}
               </tr>
@@ -66,7 +67,7 @@ export default function PlanBoard({ machines, refreshKey, onChanged }) {
                     <div className="text-[10px] text-zinc-500">{m.process || '—'} · {m.daily_capacity} m/day</div>
                   </td>
                   {data.days.map(d => (
-                    <BoardCell key={d} machine={m} day={d} cell={data.cells[`${m.id}|${d}`]} off={(m.off_days || []).includes(isoWeekday(d))} onOpen={setOpen} onDrop={handleDrop} />
+                    <BoardCell key={d} machine={m} day={d} cell={data.cells[`${m.id}|${d}`]} off={(m.off_days || []).includes(isoWeekday(d))} holiday={(h => (h && (!h.machine_ids.length || h.machine_ids.includes(m.id)) ? h : null))(data.holidays?.[d])} onOpen={setOpen} onDrop={handleDrop} />
                   ))}
                 </tr>
               ))}

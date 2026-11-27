@@ -48,10 +48,38 @@ const EnquiryLink = ({ onPick }) => {
   );
 };
 
-export const JobFormDialog = ({ open, machines, onClose, onSaved }) => {
+const matchTemplate = (templates, fabric) => {
+  const f = (fabric || '').trim().toLowerCase();
+  if (!f) return null;
+  return templates.find(t => (t.fabric_type || '').trim().toLowerCase() === f)
+    || templates.find(t => t.fabric_type && f.includes(t.fabric_type.trim().toLowerCase())) || null;
+};
+
+const TemplatePicker = ({ templates, value, onPick }) => (
+  <select value={value} onChange={e => onPick(templates.find(t => t.id === e.target.value) || null)} data-testid="job-template-select"
+    className="w-full h-9 border border-zinc-200 rounded-sm text-sm px-2 bg-white">
+    <option value="">Default route (one machine per process)</option>
+    {templates.map(t => <option key={t.id} value={t.id}>{t.name}{t.fabric_type ? ` — ${t.fabric_type}` : ''}{t.quality ? ` · ${t.quality}` : ''}</option>)}
+  </select>
+);
+
+export const JobFormDialog = ({ open, machines, templates = [], onClose, onSaved }) => {
   const [form, setForm] = useState(blank(machines));
+  const [tplId, setTplId] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) setForm(blank(machines)); }, [open, machines]);
+  useEffect(() => { if (open) { setForm(blank(machines)); setTplId(''); } }, [open, machines]);
+  const applyTemplate = (t) => {
+    setTplId(t ? t.id : '');
+    const ids = new Set(machines.map(m => m.id));
+    setForm(f => ({ ...f, route: t ? t.route.filter(id => ids.has(id)) : defaultRoute(machines) }));
+  };
+  // Suggest a saved route when the fabric matches, unless the user already picked one.
+  useEffect(() => {
+    if (!open || tplId) return;
+    const t = matchTemplate(templates, form.fabric_type);
+    if (t) { applyTemplate(t); toast.message(`Using saved route "${t.name}" for ${form.fabric_type}`); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [form.fabric_type, open]);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const pickEnquiry = (e) => setForm(f => ({ ...f, enquiry_id: e.id, customer_name: e.customer_name || f.customer_name, fabric_type: e.fabric_type || f.fabric_type, design_no: f.design_no || e.style_no || '' }));
@@ -99,6 +127,7 @@ export const JobFormDialog = ({ open, machines, onClose, onSaved }) => {
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase tracking-wide text-zinc-500">Route (stages)</Label>
+            <TemplatePicker templates={templates} value={tplId} onPick={applyTemplate} />
             <RouteBuilder machines={machines} route={form.route} onChange={route => setForm(f => ({ ...f, route }))} />
             <p className="text-[11px] text-zinc-500">Each stage is booked on the machine's free capacity, starting the day after the previous stage finishes.</p>
           </div>

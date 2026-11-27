@@ -26,7 +26,7 @@ const Chip = ({ it, onOpen }) => (
   </div>
 );
 
-export const BoardCell = ({ machine, day, cell, off, onOpen, onDrop }) => {
+export const BoardCell = ({ machine, day, cell, off, holiday, onOpen, onDrop }) => {
   const [over, setOver] = useState(false);
   const load = cell?.load || 0;
   const pct = Math.round((load / machine.daily_capacity) * 100);
@@ -36,8 +36,9 @@ export const BoardCell = ({ machine, day, cell, off, onOpen, onDrop }) => {
       onDragLeave={() => setOver(false)}
       onDrop={e => { e.preventDefault(); setOver(false); onDrop(JSON.parse(e.dataTransfer.getData('text/plain')), machine.id, day); }}
       data-testid={`board-cell-${machine.id}-${day}`}
-      className={`align-top border-l border-b border-zinc-100 p-1 w-[120px] min-w-[120px] transition-colors ${off ? 'bg-zinc-50 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(0,0,0,0.03)_6px,rgba(0,0,0,0.03)_12px)]' : ''} ${over ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
+      className={`align-top border-l border-b border-zinc-100 p-1 w-[120px] min-w-[120px] transition-colors ${holiday ? 'bg-rose-50/60' : ''} ${off || holiday ? 'bg-zinc-50 bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgba(0,0,0,0.03)_6px,rgba(0,0,0,0.03)_12px)]' : ''} ${over ? 'bg-amber-50 ring-1 ring-inset ring-amber-400' : ''}`}
     >
+      {holiday && <div className="text-[9px] font-semibold uppercase tracking-wide text-rose-500 mb-1 truncate" data-testid={`board-closed-${machine.id}-${day}`}>Closed · {holiday.name}</div>}
       {load > 0 && (
         <div className="mb-1" data-testid={`board-load-${machine.id}-${day}`}>
           <div className="h-1 bg-zinc-100 rounded-full overflow-hidden"><div className={`h-full ${loadTone(pct)}`} style={{ width: `${Math.min(pct, 100)}%` }} /></div>

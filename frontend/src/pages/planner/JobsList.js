@@ -18,7 +18,7 @@ const Progress = ({ done, total }) => (
   </div>
 );
 
-export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
+export default function JobsList({ machines, templates, isAdmin, refreshKey, onChanged }) {
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -70,7 +70,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
           </tbody>
         </table>
       </div>
-      <JobFormDialog open={creating} machines={machines} onClose={() => setCreating(false)} onSaved={() => { load(); onChanged(); }} />
+      <JobFormDialog open={creating} machines={machines} templates={templates} onClose={() => setCreating(false)} onSaved={() => { load(); onChanged(); }} />
       <JobDetailSheet job={openJob} machines={machines} isAdmin={isAdmin} onClose={() => setOpenId(null)} onChanged={() => { load(); onChanged(); }} />
     </div>
   );

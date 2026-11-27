@@ -53,6 +53,21 @@ class OpUpdate(BaseModel):
     remarks: Optional[str] = None
 
 
+class HolidayIn(BaseModel):
+    date: str
+    end_date: str = ""
+    name: str
+    machine_ids: List[str] = []
+    replan: bool = True
+
+
+class TemplateIn(BaseModel):
+    name: str
+    fabric_type: str = ""
+    quality: str = ""
+    route: List[str] = Field(min_length=1)
+
+
 class OpMove(BaseModel):
     date: str
     machine_id: Optional[str] = None
@@ -116,14 +131,28 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                     loads[key] = loads.get(key, 0) + p["metres"]
         return loads
 
-    def _allocate(metres, machine, earliest: date, loads):
+    async def _holiday_map() -> Dict[str, Dict]:
+        out: Dict[str, Dict] = {}
+        async for h in db.ppt_holidays.find({}, {"_id": 0}):
+            d, end = _d(h["date"]), _d(h.get("end_date") or h["date"])
+            while d <= end:
+                out[d.isoformat()] = {"name": h["name"], "machine_ids": h.get("machine_ids", []), "id": h["id"]}
+                d += timedelta(days=1)
+        return out
+
+    def _is_closed(machine, d: date, holidays) -> bool:
+        if d.weekday() in machine.get("off_days", []):
+            return True
+        h = holidays.get(d.isoformat())
+        return bool(h and (not h["machine_ids"] or machine["id"] in h["machine_ids"]))
+
+    def _allocate(metres, machine, earliest: date, loads, holidays):
         out, remaining, d = [], metres, earliest
         cap = machine["daily_capacity"]
-        off = set(machine.get("off_days", []))
         for _ in range(MAX_SCAN_DAYS):
             if remaining <= 0:
                 break
-            if d.weekday() not in off:
+            if not _is_closed(machine, d, holidays):
                 key = (machine["id"], d.isoformat())
                 free = cap - loads.get(key, 0)
                 if free > 0:
@@ -140,6 +169,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def _schedule(job, from_seq=0, first_date: Optional[date] = None, machine_override=None):
         machines = {m["id"]: m for m in await _machines()}
+        holidays = await _holiday_map()
         ops = job["ops"]
         loads = await _loads({o["id"] for o in ops[from_seq:] if o["status"] != "done"})
         start = _d(job["start_date"])
@@ -155,7 +185,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             if not machine:
                 raise HTTPException(status_code=400, detail="Machine not found in route")
             earliest = first_date if (i == from_seq and first_date) else max(start, prev_end + timedelta(days=1) if prev_end else start)
-            op["planned"] = _allocate(job["metres"], machine, earliest, loads)
+            op["planned"] = _allocate(job["metres"], machine, earliest, loads, holidays)
             prev_end = _op_end(op)
         return job
 
@@ -264,10 +294,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         job.update({k: v for k, v in body.model_dump().items() if v is not None})
         return await _save(job)
 
-    @router.post("/jobs/{job_id}/reschedule")
-    async def reschedule_job(job_id: str, request: Request):
-        await get_current_user(request)
-        job = await _get_job(job_id)
+    async def _replan(job):
         first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done"), None)
         if first_open is None:
             return _job_summary(job, date.today())
@@ -278,6 +305,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             earliest = max(earliest, prev_end + timedelta(days=1))
         await _schedule(job, first_open, earliest)
         return await _save(job)
+
+    @router.post("/jobs/{job_id}/reschedule")
+    async def reschedule_job(job_id: str, request: Request):
+        await get_current_user(request)
+        return await _replan(await _get_job(job_id))
 
     @router.delete("/jobs/{job_id}")
     async def delete_job(job_id: str, request: Request):
@@ -326,6 +358,109 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             job["ops"] = job["ops"] + snapshot[idx + 1:]
         return await _save(job)
 
+    # ---------- holidays ----------
+    @router.get("/holidays")
+    async def list_holidays(request: Request):
+        await get_current_user(request)
+        return await db.ppt_holidays.find({}, {"_id": 0}).sort("date", 1).to_list(1000)
+
+    @router.post("/holidays")
+    async def create_holiday(body: HolidayIn, request: Request):
+        await require_admin(request)
+        start, end = _d(body.date), _d(body.end_date or body.date)
+        if end < start:
+            raise HTTPException(status_code=400, detail="End date is before start date")
+        doc = {"id": secrets.token_hex(8), "date": start.isoformat(), "end_date": end.isoformat(),
+               "name": body.name, "machine_ids": body.machine_ids, "created_at": _now()}
+        await db.ppt_holidays.insert_one(doc)
+        doc.pop("_id", None)
+        replanned = []
+        if body.replan:
+            op_match = {"status": {"$ne": "done"}, "planned.date": {"$gte": doc["date"], "$lte": doc["end_date"]}}
+            if body.machine_ids:
+                op_match["machine_id"] = {"$in": body.machine_ids}
+            async for job in db.ppt_jobs.find({"ops": {"$elemMatch": op_match}}, {"_id": 0}).sort("created_at", 1):
+                await _replan(job)
+                replanned.append(job["job_no"])
+        return {**doc, "replanned_jobs": replanned}
+
+    @router.delete("/holidays/{holiday_id}")
+    async def delete_holiday(holiday_id: str, request: Request):
+        await require_admin(request)
+        await db.ppt_holidays.delete_one({"id": holiday_id})
+        return {"ok": True}
+
+    # ---------- route templates ----------
+    @router.get("/templates")
+    async def list_templates(request: Request):
+        await get_current_user(request)
+        return await db.ppt_templates.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+
+    @router.post("/templates")
+    async def create_template(body: TemplateIn, request: Request):
+        user = await get_current_user(request)
+        if await db.ppt_templates.find_one({"name": body.name}):
+            raise HTTPException(status_code=400, detail="Template name already exists")
+        doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_by": user.get("name", ""), "created_at": _now()}
+        await db.ppt_templates.insert_one(doc)
+        doc.pop("_id", None)
+        return doc
+
+    @router.put("/templates/{tpl_id}")
+    async def update_template(tpl_id: str, body: TemplateIn, request: Request):
+        await get_current_user(request)
+        if await db.ppt_templates.find_one({"name": body.name, "id": {"$ne": tpl_id}}):
+            raise HTTPException(status_code=400, detail="Template name already exists")
+        res = await db.ppt_templates.update_one({"id": tpl_id}, {"$set": body.model_dump()})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Template not found")
+        return await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
+
+    @router.delete("/templates/{tpl_id}")
+    async def delete_template(tpl_id: str, request: Request):
+        await require_admin(request)
+        await db.ppt_templates.delete_one({"id": tpl_id})
+        return {"ok": True}
+
+    # ---------- utilisation ----------
+    @router.get("/utilisation")
+    async def utilisation(request: Request, start: str = Query(...), weeks: int = Query(8, ge=1, le=26)):
+        await get_current_user(request)
+        d0 = _d(start)
+        d0 -= timedelta(days=d0.weekday())
+        d1 = d0 + timedelta(days=weeks * 7 - 1)
+        machines = await _machines(active_only=True)
+        holidays = await _holiday_map()
+        loads: Dict = {}
+        for it in await _allocations(d0, d1):
+            key = (it["machine_id"], it["date"])
+            loads[key] = loads.get(key, 0) + it["metres"]
+        week_starts = [d0 + timedelta(days=7 * w) for w in range(weeks)]
+        rows = []
+        for m in machines:
+            cells = []
+            for ws in week_starts:
+                cap = load = 0
+                over_days = 0
+                for i in range(7):
+                    d = ws + timedelta(days=i)
+                    l = loads.get((m["id"], d.isoformat()), 0)
+                    load += l
+                    if not _is_closed(m, d, holidays):
+                        cap += m["daily_capacity"]
+                    if l > m["daily_capacity"]:
+                        over_days += 1
+                cells.append({"week_start": ws.isoformat(), "capacity": round(cap, 2), "load": round(load, 2),
+                              "idle": round(max(cap - load, 0), 2), "pct": round(load / cap * 100) if cap else (100 if load else 0),
+                              "overbooked_days": over_days})
+            tot_cap = sum(c["capacity"] for c in cells)
+            tot_load = sum(c["load"] for c in cells)
+            rows.append({"id": m["id"], "name": m["name"], "process": m.get("process", ""), "daily_capacity": m["daily_capacity"],
+                         "weeks": cells, "avg_pct": round(tot_load / tot_cap * 100) if tot_cap else 0})
+        bottleneck = max(rows, key=lambda r: r["avg_pct"], default=None)
+        return {"weeks": [w.isoformat() for w in week_starts], "machines": rows,
+                "bottleneck_id": bottleneck["id"] if bottleneck and bottleneck["avg_pct"] >= 85 else ""}
+
     # ---------- board & daily ----------
     async def _allocations(d_from: date, d_to: date):
         f, t = d_from.isoformat(), d_to.isoformat()
@@ -358,7 +493,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             c = cells.setdefault(f"{it['machine_id']}|{it['date']}", {"load": 0, "items": []})
             c["load"] = round(c["load"] + it["metres"], 2)
             c["items"].append(it)
-        return {"machines": machines, "days": [(d0 + timedelta(days=i)).isoformat() for i in range(days)], "cells": cells}
+        day_list = [(d0 + timedelta(days=i)).isoformat() for i in range(days)]
+        hol = await _holiday_map()
+        return {"machines": machines, "days": day_list, "cells": cells, "holidays": {d: hol[d] for d in day_list if d in hol}}
 
     async def _daily(day: str):
         d = _d(day)
