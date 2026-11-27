@@ -13,7 +13,8 @@ import { ArrowLeft, Save, Trash2, Clock, User, Upload, Camera, Image as ImageIco
 import { toast } from 'sonner';
 import { fileUrl } from '../lib/fileUrl';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
-import { SendToPlanButton } from './planner/SendToPlanButton';
+import { SendToPlanButton, useEnquiryJobs } from './planner/SendToPlanButton';
+import { PrintProgressCard } from './planner/PrintProgressCard';
 
 function VoiceNotePlayer({ storagePath }) {
   const [blobUrl, setBlobUrl] = useState(null);
@@ -87,6 +88,7 @@ export default function EnquiryDetailPage() {
   const [searchParams] = useSearchParams();
   const returnTo = searchParams.get('returnTo') || '/enquiries';
   const { user } = useAuth();
+  const { jobs: pptJobs, reload: reloadPptJobs } = useEnquiryJobs(id);
   const [enquiry, setEnquiry] = useState(null);
   const [stages, setStages] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -315,7 +317,7 @@ export default function EnquiryDetailPage() {
           <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <SendToPlanButton enquiry={enquiry} />
+          <SendToPlanButton enquiry={enquiry} jobs={pptJobs} onSaved={reloadPptJobs} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
             <Button variant="outline" size="sm" onClick={async () => { if (window.confirm('Close this enquiry?')) { try { await api.put(`/enquiries/${id}/close`); toast.success('Enquiry closed'); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); } } }} data-testid="close-enquiry-button" className="border-amber-200 text-amber-700 hover:bg-amber-50">
               <XCircle className="w-3 h-3 mr-1" /> Close
@@ -333,6 +335,8 @@ export default function EnquiryDetailPage() {
           )}
         </div>
       </div>
+
+      <PrintProgressCard jobs={pptJobs} />
 
       {/* Image */}
       <Card className="bg-white border-zinc-200 rounded-sm">

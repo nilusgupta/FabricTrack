@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
-import { CalendarRange, ListChecks, Briefcase, Cog, BarChart3, CalendarOff, Route } from 'lucide-react';
+import { CalendarRange, ListChecks, Briefcase, Cog, BarChart3, CalendarOff, Route, TrendingUp } from 'lucide-react';
 import PlanBoard from './PlanBoard';
 import DailyPlan from './DailyPlan';
 import JobsList from './JobsList';
@@ -11,8 +11,9 @@ import MachinesTab from './MachinesTab';
 import UtilisationTab from './UtilisationTab';
 import HolidaysTab from './HolidaysTab';
 import TemplatesTab from './TemplatesTab';
+import PlanVsActualTab from './PlanVsActualTab';
 
-const TABS = [['board', 'Board', CalendarRange], ['daily', 'Daily plan', ListChecks], ['jobs', 'Jobs', Briefcase], ['utilisation', 'Utilisation', BarChart3], ['machines', 'Machines', Cog], ['routes', 'Routes', Route], ['holidays', 'Holidays', CalendarOff]];
+const TABS = [['board', 'Board', CalendarRange], ['daily', 'Daily plan', ListChecks], ['jobs', 'Jobs', Briefcase], ['utilisation', 'Utilisation', BarChart3], ['actual', 'Plan vs actual', TrendingUp], ['machines', 'Machines', Cog], ['routes', 'Routes', Route], ['holidays', 'Holidays', CalendarOff]];
 
 export default function PlannerPage() {
   const { user } = useAuth();
@@ -53,6 +54,7 @@ export default function PlannerPage() {
         <TabsContent value="daily"><DailyPlan machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="jobs"><JobsList machines={machines} templates={templates} isAdmin={isAdmin} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="utilisation"><UtilisationTab refreshKey={refreshKey} /></TabsContent>
+        <TabsContent value="actual"><PlanVsActualTab refreshKey={refreshKey} /></TabsContent>
         <TabsContent value="routes"><TemplatesTab templates={templates} machines={machines} isAdmin={isAdmin} onChanged={loadTemplates} /></TabsContent>
         <TabsContent value="holidays"><HolidaysTab holidays={holidays} machines={machines} isAdmin={isAdmin} onChanged={() => { loadHolidays(); bump(); }} /></TabsContent>
         <TabsContent value="machines"><MachinesTab machines={machines} isAdmin={isAdmin} onChanged={() => { loadMachines(); bump(); }} /></TabsContent>

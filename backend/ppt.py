@@ -51,6 +51,16 @@ class OpUpdate(BaseModel):
     status: Optional[str] = None
     actual_metres: Optional[float] = None
     remarks: Optional[str] = None
+    log_date: Optional[str] = None
+    log_metres: Optional[float] = Field(default=None, gt=0)
+
+
+def _op_log(op) -> List[Dict]:
+    log = op.get("actual_log")
+    if log is None and op.get("actual_metres"):
+        when = (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
+        return [{"date": when, "metres": op["actual_metres"]}]
+    return log or []
 
 
 class HolidayIn(BaseModel):
@@ -262,6 +272,12 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         jobs = await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
         today = date.today()
         jobs = [_job_summary(j, today) for j in jobs]
+        if enquiry_id:
+            names = {m["id"]: m["name"] for m in await _machines()}
+            for j in jobs:
+                for o in j["ops"]:
+                    o["machine_name"] = names.get(o["machine_id"], "Removed machine")
+                    o["actual_log"] = _op_log(o)
         if status:
             jobs = [j for j in jobs if (status == "late" and j["is_late"]) or j["status"] == status]
         return jobs
@@ -269,7 +285,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, request: Request):
         await get_current_user(request)
-        return _job_summary(await _get_job(job_id), date.today())
+        job = _job_summary(await _get_job(job_id), date.today())
+        for o in job["ops"]:
+            o["actual_log"] = _op_log(o)
+        return job
 
     @router.post("/jobs")
     async def create_job(body: JobIn, request: Request):
@@ -338,10 +357,30 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 raise HTTPException(status_code=400, detail="Invalid status")
             op["status"] = body.status
         if body.actual_metres is not None:
+            when = _d(body.log_date).isoformat() if body.log_date else date.today().isoformat()
+            op["actual_log"] = [{"date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
             op["actual_metres"] = body.actual_metres
+        if body.log_metres is not None:
+            log = _op_log(op)
+            log.append({"date": _d(body.log_date or date.today().isoformat()).isoformat(), "metres": body.log_metres, "by": user.get("name", "")})
+            op["actual_log"] = log
+            op["actual_metres"] = round(sum(e["metres"] for e in log), 2)
         if body.remarks is not None:
             op["remarks"] = body.remarks
         op["updated_at"], op["updated_by"] = _now(), user.get("name", "")
+        return await _save(job)
+
+    @router.delete("/jobs/{job_id}/ops/{op_id}/log/{index}")
+    async def delete_log(job_id: str, op_id: str, index: int, request: Request):
+        await get_current_user(request)
+        job = await _get_job(job_id)
+        op = next((o for o in job["ops"] if o["id"] == op_id), None)
+        log = _op_log(op) if op else []
+        if not op or not 0 <= index < len(log):
+            raise HTTPException(status_code=404, detail="Log entry not found")
+        log.pop(index)
+        op["actual_log"] = log
+        op["actual_metres"] = round(sum(e["metres"] for e in log), 2)
         return await _save(job)
 
     @router.put("/jobs/{job_id}/ops/{op_id}/move")
@@ -496,6 +535,43 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         bottleneck = max(rows, key=lambda r: r["avg_pct"], default=None)
         return {"weeks": [w.isoformat() for w in week_starts], "machines": rows,
                 "bottleneck_id": bottleneck["id"] if bottleneck and bottleneck["avg_pct"] >= 85 else ""}
+
+    @router.get("/plan-vs-actual")
+    async def plan_vs_actual(request: Request, start: str = Query(...), weeks: int = Query(8, ge=1, le=26)):
+        await get_current_user(request)
+        d0 = _d(start)
+        d0 -= timedelta(days=d0.weekday())
+        week_starts = [d0 + timedelta(days=7 * w) for w in range(weeks)]
+        f, t = d0.isoformat(), (d0 + timedelta(days=weeks * 7 - 1)).isoformat()
+        wk = lambda iso: (_d(iso) - d0).days // 7
+        machines = await _machines(active_only=True)
+        plan: Dict = {}
+        actual: Dict = {}
+        async for job in db.ppt_jobs.find({"$or": [{"ops.planned.date": {"$gte": f, "$lte": t}}, {"ops.actual_log.date": {"$gte": f, "$lte": t}}, {"ops.actual_metres": {"$gt": 0}}]}, {"_id": 0, "ops": 1}):
+            for op in job["ops"]:
+                for p in op.get("planned", []):
+                    if f <= p["date"] <= t:
+                        k = (op["machine_id"], wk(p["date"]))
+                        plan[k] = plan.get(k, 0) + p["metres"]
+                for e in _op_log(op):
+                    if f <= e["date"] <= t:
+                        k = (op["machine_id"], wk(e["date"]))
+                        actual[k] = actual.get(k, 0) + e["metres"]
+        rows, totals = [], [{"planned": 0, "actual": 0} for _ in week_starts]
+        for m in machines:
+            cells = []
+            for i in range(weeks):
+                p, a = round(plan.get((m["id"], i), 0), 2), round(actual.get((m["id"], i), 0), 2)
+                totals[i]["planned"] += p
+                totals[i]["actual"] += a
+                cells.append({"planned": p, "actual": a, "variance": round(a - p, 2), "pct": round(a / p * 100) if p else None})
+            tp, ta = sum(c["planned"] for c in cells), sum(c["actual"] for c in cells)
+            rows.append({"id": m["id"], "name": m["name"], "process": m.get("process", ""), "weeks": cells,
+                         "planned": round(tp, 2), "actual": round(ta, 2), "pct": round(ta / tp * 100) if tp else None})
+        for tot in totals:
+            tot["planned"], tot["actual"] = round(tot["planned"], 2), round(tot["actual"], 2)
+            tot["pct"] = round(tot["actual"] / tot["planned"] * 100) if tot["planned"] else None
+        return {"weeks": [w.isoformat() for w in week_starts], "machines": rows, "totals": totals}
 
     # ---------- board & daily ----------
     async def _allocations(d_from: date, d_to: date):

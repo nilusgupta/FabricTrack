@@ -8,16 +8,20 @@ import { StatusPill } from './StatusPill';
 import { fmtDay } from './plannerUtils';
 
 // Creates a PPT print job pre-filled from an enquiry and lists jobs already linked to it.
-export const SendToPlanButton = ({ enquiry }) => {
+export const useEnquiryJobs = (enquiryId) => {
+  const [jobs, setJobs] = useState([]);
+  const reload = useCallback(async () => {
+    if (!enquiryId) return;
+    try { setJobs((await api.get('/ppt/jobs', { params: { enquiry_id: enquiryId } })).data); } catch { setJobs([]); }
+  }, [enquiryId]);
+  useEffect(() => { reload(); }, [reload]);
+  return { jobs, reload };
+};
+
+export const SendToPlanButton = ({ enquiry, jobs, onSaved }) => {
   const [open, setOpen] = useState(false);
   const [machines, setMachines] = useState([]);
   const [templates, setTemplates] = useState([]);
-  const [jobs, setJobs] = useState([]);
-
-  const loadJobs = useCallback(async () => {
-    try { setJobs((await api.get('/ppt/jobs', { params: { enquiry_id: enquiry.id } })).data); } catch { setJobs([]); }
-  }, [enquiry.id]);
-  useEffect(() => { loadJobs(); }, [loadJobs]);
 
   const openDialog = async () => {
     const [m, t] = await Promise.all([api.get('/ppt/machines'), api.get('/ppt/templates')]);
@@ -42,7 +46,7 @@ export const SendToPlanButton = ({ enquiry }) => {
       <Button variant="outline" size="sm" onClick={openDialog} data-testid="send-to-plan-button" className="border-zinc-300">
         <CalendarRange className="w-3 h-3 mr-1" /> Send to print plan
       </Button>
-      <JobFormDialog open={open} machines={machines} templates={templates} prefill={prefill} onClose={() => setOpen(false)} onSaved={loadJobs} />
+      <JobFormDialog open={open} machines={machines} templates={templates} prefill={prefill} onClose={() => setOpen(false)} onSaved={onSaved} />
     </>
   );
 };

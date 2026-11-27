@@ -6,18 +6,19 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Textarea } from '../../components/ui/textarea';
 import { OP_STATUS } from './plannerUtils';
+import { ProductionLog } from './ProductionLog';
 import { toast } from 'sonner';
 
 // Update status / actual metres / remarks for one stage of a job, or move it to another date.
 export const OpDialog = ({ item, machines, onClose, onSaved }) => {
-  const [form, setForm] = useState({ status: 'planned', actual_metres: '', remarks: '' });
+  const [form, setForm] = useState({ status: 'planned', remarks: '' });
   const [moveDate, setMoveDate] = useState('');
   const [moveMachine, setMoveMachine] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!item) return;
-    setForm({ status: item.status, actual_metres: item.actual_metres || '', remarks: item.remarks || '' });
+    setForm({ status: item.status, remarks: item.remarks || '' });
     setMoveDate(item.date || '');
     setMoveMachine(item.machine_id);
   }, [item]);
@@ -34,7 +35,7 @@ export const OpDialog = ({ item, machines, onClose, onSaved }) => {
   };
 
   const save = () => run(() => api.put(`/ppt/jobs/${item.job_id}/ops/${item.op_id}`, {
-    status: form.status, remarks: form.remarks, actual_metres: form.actual_metres === '' ? 0 : Number(form.actual_metres),
+    status: form.status, remarks: form.remarks,
   }), 'Stage updated');
 
   const move = () => run(() => api.put(`/ppt/jobs/${item.job_id}/ops/${item.op_id}/move`, {
@@ -60,17 +61,14 @@ export const OpDialog = ({ item, machines, onClose, onSaved }) => {
               ))}
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            <div>
-              <Label className="text-xs text-zinc-500">Actual m</Label>
-              <Input type="number" value={form.actual_metres} onChange={e => setForm(f => ({ ...f, actual_metres: e.target.value }))} data-testid="op-actual-input" />
-            </div>
-            <div className="col-span-2">
-              <Label className="text-xs text-zinc-500">Remarks</Label>
-              <Textarea rows={1} value={form.remarks} onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} data-testid="op-remarks-input" />
-            </div>
+          <div>
+            <Label className="text-xs text-zinc-500">Remarks</Label>
+            <Textarea rows={1} value={form.remarks} onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} data-testid="op-remarks-input" />
           </div>
           <Button className="w-full rounded-sm" disabled={busy} onClick={save} data-testid="op-save-btn">Save status</Button>
+          <div className="border-t border-zinc-200 pt-3">
+            <ProductionLog jobId={item.job_id} opId={item.op_id} defaultDate={item.date && item.date <= new Date().toISOString().slice(0, 10) ? item.date : undefined} onChanged={onSaved} />
+          </div>
           {item.status !== 'done' && (
             <div className="border-t border-zinc-200 pt-3 space-y-2">
               <Label className="text-xs uppercase tracking-wide text-zinc-500">Move stage</Label>
