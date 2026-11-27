@@ -222,3 +222,8 @@
   blocked before previous stage end), re-plan from today, stage status (planned/running/done/on hold/rejected, actual m, remarks),
   board (machines x days with load %), daily plan, Excel export (openpyxl). Frontend `src/pages/planner/*`: Board with drag-drop,
   Daily plan (print + Excel), Jobs (filters, new job w/ route builder, detail sheet), Machines. Tested iteration_13 (16/16 backend).
+- 2026-11: PPT Planner additions — Utilisation tab (/api/ppt/utilisation: weekly capacity/load/idle/% heatmap per machine,
+  stacked load/idle/overbooked chart, bottleneck banner >=85% avg); Holidays tab (/api/ppt/holidays: whole-factory or
+  per-machine shutdowns, date ranges, overlapping merged; scheduler skips them; optional re-plan of affected jobs on add/delete;
+  board marks closed cells); Routes tab (/api/ppt/templates: saved machine routes tagged by fabric/quality, picker in New job,
+  auto-applied when fabric matches). Tested iteration_14 (28/28 backend after fix).

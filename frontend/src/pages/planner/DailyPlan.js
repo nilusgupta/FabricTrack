@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -46,9 +46,11 @@ export default function DailyPlan({ machines, refreshKey, onChanged }) {
   const [data, setData] = useState([]);
   const [open, setOpen] = useState(null);
 
+  const reqId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     const res = await api.get('/ppt/daily', { params: { day } });
-    setData(res.data);
+    if (id === reqId.current) setData(res.data);
   }, [day]);
   useEffect(() => { load(); }, [load, refreshKey]);
 

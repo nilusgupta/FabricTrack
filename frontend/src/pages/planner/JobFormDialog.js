@@ -66,18 +66,22 @@ const TemplatePicker = ({ templates, value, onPick }) => (
 export const JobFormDialog = ({ open, machines, templates = [], onClose, onSaved }) => {
   const [form, setForm] = useState(blank(machines));
   const [tplId, setTplId] = useState('');
+  const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setForm(blank(machines)); setTplId(''); } }, [open, machines]);
-  const applyTemplate = (t) => {
+  useEffect(() => { if (open) { setForm(blank(machines)); setTplId(''); setAuto(true); } }, [open, machines]);
+  const applyTemplate = (t, isAuto = false) => {
+    setAuto(isAuto);
     setTplId(t ? t.id : '');
     const ids = new Set(machines.map(m => m.id));
     setForm(f => ({ ...f, route: t ? t.route.filter(id => ids.has(id)) : defaultRoute(machines) }));
   };
-  // Suggest a saved route when the fabric matches, unless the user already picked one.
+  // Auto-match a saved route to the fabric until the user picks one manually.
   useEffect(() => {
-    if (!open || tplId) return;
+    if (!open || !auto) return;
     const t = matchTemplate(templates, form.fabric_type);
-    if (t) { applyTemplate(t); toast.message(`Using saved route "${t.name}" for ${form.fabric_type}`); }
+    if ((t?.id || '') === tplId) return;
+    applyTemplate(t, true);
+    if (t) toast.message(`Using saved route "${t.name}" for ${form.fabric_type}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.fabric_type, open]);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -127,7 +131,8 @@ export const JobFormDialog = ({ open, machines, templates = [], onClose, onSaved
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase tracking-wide text-zinc-500">Route (stages)</Label>
-            <TemplatePicker templates={templates} value={tplId} onPick={applyTemplate} />
+            <TemplatePicker templates={templates} value={tplId} onPick={(t) => applyTemplate(t, false)} />
+            {auto && tplId && <p className="text-[11px] text-emerald-700" data-testid="job-template-auto-hint">Auto-selected from fabric — pick another to override.</p>}
             <RouteBuilder machines={machines} route={form.route} onChange={route => setForm(f => ({ ...f, route }))} />
             <p className="text-[11px] text-zinc-500">Each stage is booked on the machine's free capacity, starting the day after the previous stage finishes.</p>
           </div>

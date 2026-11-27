@@ -28,7 +28,10 @@ export default function HolidaysTab({ holidays, machines, isAdmin, onChanged }) 
 
   const remove = async (h) => {
     if (!window.confirm(`Remove ${h.name}?`)) return;
-    await api.delete(`/ppt/holidays/${h.id}`); toast.success('Removed'); onChanged();
+    const replan = window.confirm('Re-plan jobs from today so they can use these days again?');
+    const r = await api.delete(`/ppt/holidays/${h.id}`, { params: { replan } });
+    const n = r.data.replanned_jobs?.length || 0;
+    toast.success(n ? `Removed — re-planned ${n} job(s)` : 'Removed'); onChanged();
   };
 
   const upcoming = holidays.filter(h => (h.end_date || h.date) >= todayISO());

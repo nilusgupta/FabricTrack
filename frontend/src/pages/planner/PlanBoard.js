@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -14,9 +14,11 @@ export default function PlanBoard({ machines, refreshKey, onChanged }) {
   const [data, setData] = useState(null);
   const [open, setOpen] = useState(null);
 
+  const reqId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     const res = await api.get('/ppt/board', { params: { start, days } });
-    setData(res.data);
+    if (id === reqId.current) setData(res.data);
   }, [start, days]);
 
   useEffect(() => { load(); }, [load, refreshKey]);

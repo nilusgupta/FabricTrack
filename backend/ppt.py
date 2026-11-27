@@ -136,8 +136,17 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         async for h in db.ppt_holidays.find({}, {"_id": 0}):
             d, end = _d(h["date"]), _d(h.get("end_date") or h["date"])
             while d <= end:
-                out[d.isoformat()] = {"name": h["name"], "machine_ids": h.get("machine_ids", []), "id": h["id"]}
+                cur = out.setdefault(d.isoformat(), {"names": [], "ids": [], "whole": False, "machines": set()})
+                cur["names"].append(h["name"])
+                cur["ids"].append(h["id"])
+                if h.get("machine_ids"):
+                    cur["machines"].update(h["machine_ids"])
+                else:
+                    cur["whole"] = True
                 d += timedelta(days=1)
+        for k, v in out.items():
+            out[k] = {"name": " / ".join(v["names"]), "ids": v["ids"],
+                      "machine_ids": [] if v["whole"] else sorted(v["machines"])}
         return out
 
     def _is_closed(machine, d: date, holidays) -> bool:
@@ -358,6 +367,15 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             job["ops"] = job["ops"] + snapshot[idx + 1:]
         return await _save(job)
 
+    async def _check_machine_ids(ids):
+        if ids and await db.ppt_machines.count_documents({"id": {"$in": list(set(ids))}}) != len(set(ids)):
+            raise HTTPException(status_code=400, detail="Unknown machine in selection")
+
+    def _clean_template(body: TemplateIn):
+        body.name = body.name.strip()
+        if not body.name:
+            raise HTTPException(status_code=400, detail="Name is required")
+
     # ---------- holidays ----------
     @router.get("/holidays")
     async def list_holidays(request: Request):
@@ -368,6 +386,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def create_holiday(body: HolidayIn, request: Request):
         await require_admin(request)
         start, end = _d(body.date), _d(body.end_date or body.date)
+        body.name = body.name.strip()
+        if not body.name:
+            raise HTTPException(status_code=400, detail="Name is required")
+        await _check_machine_ids(body.machine_ids)
         if end < start:
             raise HTTPException(status_code=400, detail="End date is before start date")
         doc = {"id": secrets.token_hex(8), "date": start.isoformat(), "end_date": end.isoformat(),
@@ -385,10 +407,20 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return {**doc, "replanned_jobs": replanned}
 
     @router.delete("/holidays/{holiday_id}")
-    async def delete_holiday(holiday_id: str, request: Request):
+    async def delete_holiday(holiday_id: str, request: Request, replan: bool = False):
         await require_admin(request)
-        await db.ppt_holidays.delete_one({"id": holiday_id})
-        return {"ok": True}
+        h = await db.ppt_holidays.find_one_and_delete({"id": holiday_id}, {"_id": 0})
+        if not h:
+            raise HTTPException(status_code=404, detail="Holiday not found")
+        replanned = []
+        if replan:
+            op_match = {"status": {"$ne": "done"}, "planned.date": {"$gte": h["date"]}}
+            if h.get("machine_ids"):
+                op_match["machine_id"] = {"$in": h["machine_ids"]}
+            async for job in db.ppt_jobs.find({"ops": {"$elemMatch": op_match}}, {"_id": 0}).sort("created_at", 1):
+                await _replan(job)
+                replanned.append(job["job_no"])
+        return {"ok": True, "replanned_jobs": replanned}
 
     # ---------- route templates ----------
     @router.get("/templates")
@@ -399,6 +431,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.post("/templates")
     async def create_template(body: TemplateIn, request: Request):
         user = await get_current_user(request)
+        _clean_template(body)
+        await _check_machine_ids(body.route)
         if await db.ppt_templates.find_one({"name": body.name}):
             raise HTTPException(status_code=400, detail="Template name already exists")
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_by": user.get("name", ""), "created_at": _now()}
@@ -409,6 +443,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.put("/templates/{tpl_id}")
     async def update_template(tpl_id: str, body: TemplateIn, request: Request):
         await get_current_user(request)
+        _clean_template(body)
+        await _check_machine_ids(body.route)
         if await db.ppt_templates.find_one({"name": body.name, "id": {"$ne": tpl_id}}):
             raise HTTPException(status_code=400, detail="Template name already exists")
         res = await db.ppt_templates.update_one({"id": tpl_id}, {"$set": body.model_dump()})

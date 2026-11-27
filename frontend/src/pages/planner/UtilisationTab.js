@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -20,9 +20,11 @@ export default function UtilisationTab({ refreshKey }) {
   const [data, setData] = useState(null);
   const [week, setWeek] = useState(0);
 
+  const reqId = useRef(0);
   const load = useCallback(async () => {
+    const id = ++reqId.current;
     const r = await api.get('/ppt/utilisation', { params: { start, weeks } });
-    setData(r.data);
+    if (id === reqId.current) setData(r.data);
   }, [start, weeks]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
@@ -85,10 +87,10 @@ export default function UtilisationTab({ refreshKey }) {
             <XAxis dataKey="name" tick={{ fontSize: 11 }} interval={0} />
             <YAxis tick={{ fontSize: 11 }} />
             <Tooltip />
-            <Legend wrapperStyle={{ fontSize: 12 }} />
+            <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v) => <span className="text-zinc-700">{v}</span>} />
             <Bar dataKey="Load" stackId="a" fill="#18181b" />
             <Bar dataKey="Overbooked" stackId="a" fill="#f43f5e" />
-            <Bar dataKey="Idle" stackId="a" fill="#d4d4d8" radius={[2, 2, 0, 0]} />
+            <Bar dataKey="Idle" stackId="a" fill="#d4d4d8" stroke="#a1a1aa" radius={[2, 2, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>

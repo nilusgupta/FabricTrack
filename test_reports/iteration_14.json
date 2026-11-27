@@ -1,0 +1,41 @@
+{
+  "summary": "Tested the three new PPT Planner features (Holidays, Route Templates, Utilisation) end to end through the API and UI, plus the iteration-13 regression suite. Backend: 27 of 28 tests pass. The one failure is a real bug: when two holidays fall on the same day, only one of them is applied. UI: all new flows work. Utilisation heatmap, week switching for the chart, and the prev/next/start/weeks controls work. Routes add/edit/delete works. In the New job dialog, typing a matching fabric auto-applies the template and shows a toast, and the default route has one machine per process (5 steps). The holiday dialog's toast names the re-planned job (PPT-0022). The board shows the holiday name in the day header and 'Closed · name' in affected cells; a holiday on Stenter only marks only Stenter cells. Holiday delete works.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "_holiday_map (affects POST /api/ppt/jobs, move, replan, /board, /utilisation)", "issue": "Overlapping holidays on the same date overwrite each other: out[date] keeps one holiday only, and the find() has no sort order. Reproduced: a whole-factory holiday and a Stenter-only holiday on 2029-03-05, then a job on another machine was still planned on 2029-03-05, so the factory closure was lost. The board/utilisation holidays map is wrong in the same way.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/ppt/holidays", "issue": "Empty name is accepted, machine_ids are not checked against existing machines, and the same date can be added twice. Deleting a holiday does not offer to re-plan jobs that were moved off it (they stay pushed later)."},
+      {"endpoint": "POST/PUT /api/ppt/templates", "issue": "Empty name is accepted and machine ids in route are not validated (an unknown id only shows up later as 'Removed machine' and is silently dropped in JobFormDialog)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PlanBoard / UtilisationTab load()", "issue": "Race condition: requests have no stale-response guard. Changing board-start right after the tab mounts let the earlier 'today' response arrive last and overwrite the data, so the input showed 2029-06-03 while the grid showed Nov 2026. Fix: use an AbortController or ignore responses whose params no longer match.", "selector": "[data-testid='board-start']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Utilisation chart legend", "issues": ["The 'Idle' legend label uses #d4d4d8 (light grey) on white, so it is barely readable. Use a darker label colour or a custom legend formatter."]},
+      {"screen": "JobFormDialog", "issues": ["Once a template is auto-applied, clearing or changing the fabric does not revert or re-match it. This may be intended, but no hint is shown."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration14_holidays_templates_util.py", "/app/backend/tests/test_iteration13_ppt_planner.py", "/app/test_reports/pytest/iteration14.xml"],
+  "action_items": [
+    "Fix _holiday_map so a date can hold several holidays (e.g. out[date] = list, or merge: whole-factory wins, otherwise union the machine_ids) and update _is_closed, the board 'holidays' payload, PlanBoard and BoardCell to match.",
+    "Optional: validate holiday/template name (min_length=1) and machine ids.",
+    "Optional: add a stale-request guard in the PlanBoard/UtilisationTab load callbacks.",
+    "Optional: make the Idle legend text darker."
+  ],
+  "critical_code_review_comments": [
+    "ppt.py _holiday_map: dict keyed by date holds one holiday only, so overlapping holidays are lost (see critical bug).",
+    "HolidaysTab EMPTY.date = todayISO() is computed when the module loads, so it goes stale if the tab stays open past midnight.",
+    "_replan inside create_holiday runs one job at a time, sorted by created_at. That is fine for now but slow for large holiday ranges."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration14_holidays_templates_util.py"],
+  "success_rate": {"backend": "96% (27/28)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "None kept. All TEST_ machines, jobs, holidays, templates and the user were deleted. The UI job PPT-0022 (TEST_UI_DSN) was deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with REACT_APP_BACKEND_URL exported and -p no:xdist. The new tests use 2029 dates and their own TEST machines (off_days=[]). A pre-existing holiday 'Test Shutdown' (2026-12-01..02, whole factory, id 6baf110c1f349bdd) was created by the main agent before this run and was left untouched. test_overlapping_holidays_both_apply should pass once the overlap fix is in.",
+  "rca of the issue": "_holiday_map builds {date: single_holiday}. With 2+ holidays on one date the last one returned by Mongo wins. If that is a machine-specific holiday, _is_closed sees machine_ids non-empty and treats every other machine as open, even though a whole-factory holiday covers that date. Repro: POST a whole-factory holiday on 2029-03-05, POST a holiday for machine A on 2029-03-05, then POST a job on machine B starting 2029-03-05: it is planned on 03-05 when it should be 03-06."
+}
