@@ -59,7 +59,9 @@ def _op_log(op) -> List[Dict]:
     log = op.get("actual_log")
     if log is None and op.get("actual_metres"):
         when = (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
-        return [{"date": when, "metres": op["actual_metres"]}]
+        return [{"id": "legacy", "date": when, "metres": op["actual_metres"]}]
+    for i, e in enumerate(log or []):
+        e.setdefault("id", f"e{i}")
     return log or []
 
 
@@ -358,11 +360,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             op["status"] = body.status
         if body.actual_metres is not None:
             when = _d(body.log_date).isoformat() if body.log_date else date.today().isoformat()
-            op["actual_log"] = [{"date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
+            op["actual_log"] = [{"id": secrets.token_hex(4), "date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
             op["actual_metres"] = body.actual_metres
         if body.log_metres is not None:
+            log_day = _d(body.log_date) if body.log_date else date.today()
+            if log_day > date.today():
+                raise HTTPException(status_code=400, detail="Output can't be logged for a future date")
             log = _op_log(op)
-            log.append({"date": _d(body.log_date or date.today().isoformat()).isoformat(), "metres": body.log_metres, "by": user.get("name", "")})
+            log.append({"id": secrets.token_hex(4), "date": log_day.isoformat(), "metres": body.log_metres, "by": user.get("name", "")})
             op["actual_log"] = log
             op["actual_metres"] = round(sum(e["metres"] for e in log), 2)
         if body.remarks is not None:
@@ -370,15 +375,16 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         op["updated_at"], op["updated_by"] = _now(), user.get("name", "")
         return await _save(job)
 
-    @router.delete("/jobs/{job_id}/ops/{op_id}/log/{index}")
-    async def delete_log(job_id: str, op_id: str, index: int, request: Request):
+    @router.delete("/jobs/{job_id}/ops/{op_id}/log/{entry_id}")
+    async def delete_log(job_id: str, op_id: str, entry_id: str, request: Request):
         await get_current_user(request)
         job = await _get_job(job_id)
         op = next((o for o in job["ops"] if o["id"] == op_id), None)
         log = _op_log(op) if op else []
-        if not op or not 0 <= index < len(log):
+        idx = next((i for i, e in enumerate(log) if e["id"] == entry_id), None)
+        if idx is None:
             raise HTTPException(status_code=404, detail="Log entry not found")
-        log.pop(index)
+        log.pop(idx)
         op["actual_log"] = log
         op["actual_metres"] = round(sum(e["metres"] for e in log), 2)
         return await _save(job)

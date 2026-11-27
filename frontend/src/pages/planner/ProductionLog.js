@@ -26,8 +26,9 @@ export const ProductionLog = ({ jobId, opId, defaultDate, onChanged }) => {
       setMetres(''); toast.success('Output logged'); load(); onChanged();
     } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
-  const remove = async (i) => {
-    await api.delete(`/ppt/jobs/${jobId}/ops/${opId}/log/${i}`); load(); onChanged();
+  const remove = async (entryId) => {
+    try { await api.delete(`/ppt/jobs/${jobId}/ops/${opId}/log/${entryId}`); load(); onChanged(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Failed to remove'); load(); }
   };
   const total = log.reduce((s, e) => s + e.metres, 0);
 
@@ -44,13 +45,13 @@ export const ProductionLog = ({ jobId, opId, defaultDate, onChanged }) => {
               <span className="w-14 text-zinc-600">{fmtDay(e.date)}</span>
               <span className="flex-1 tabular-nums font-semibold text-zinc-800">{e.metres} m</span>
               <span className="text-[10px] text-zinc-400">{e.by}</span>
-              <button type="button" onClick={() => remove(i)} className="text-zinc-400 hover:text-rose-600" data-testid={`production-log-delete-${i}`}><X className="w-3 h-3" /></button>
+              <button type="button" onClick={() => remove(e.id)} className="text-zinc-400 hover:text-rose-600" data-testid={`production-log-delete-${i}`}><X className="w-3 h-3" /></button>
             </div>
           ))}
         </div>
       )}
       <div className="flex gap-2">
-        <Input type="date" value={day} onChange={e => setDay(e.target.value)} className="h-9 w-36" data-testid="production-log-date" />
+        <Input type="date" max={todayISO()} value={day} onChange={e => setDay(e.target.value)} className="h-9 w-36" data-testid="production-log-date" />
         <Input type="number" min="1" placeholder="Metres" value={metres} onChange={e => setMetres(e.target.value)} className="h-9" data-testid="production-log-metres" />
         <Button type="button" variant="outline" size="sm" className="h-9 rounded-sm" onClick={add} data-testid="production-log-add"><Plus className="w-4 h-4" /></Button>
       </div>

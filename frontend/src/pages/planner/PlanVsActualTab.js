@@ -3,7 +3,9 @@ import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { addDays, fmtDay, todayISO } from './plannerUtils';
+import { addDays, fmtDay, isoWeekday, todayISO } from './plannerUtils';
+
+const monday = (iso) => addDays(iso, -isoWeekday(iso));
 
 const tone = (pct) => {
   if (pct === null) return 'text-zinc-300';
@@ -22,7 +24,7 @@ const Cell = ({ c, testId }) => (
 );
 
 export default function PlanVsActualTab({ refreshKey }) {
-  const [start, setStart] = useState(addDays(todayISO(), -28));
+  const [start, setStart] = useState(monday(addDays(todayISO(), -28)));
   const [weeks, setWeeks] = useState(8);
   const [focus, setFocus] = useState('');
   const [data, setData] = useState(null);
@@ -37,7 +39,7 @@ export default function PlanVsActualTab({ refreshKey }) {
 
   if (!data) return <div className="py-16 text-center text-sm text-zinc-400">Loading…</div>;
   const series = focus ? data.machines.find(m => m.id === focus)?.weeks || data.totals : data.totals;
-  const chart = data.weeks.map((w, i) => ({ week: fmtDay(w), Planned: series[i].planned, Actual: series[i].actual, 'Achieved %': series[i].pct ?? 0 }));
+  const chart = data.weeks.map((w, i) => ({ week: fmtDay(w), Planned: series[i].planned, Actual: series[i].actual, 'Achieved %': series[i].pct }));
   const tp = data.totals.reduce((s, t) => s + t.planned, 0);
   const ta = data.totals.reduce((s, t) => s + t.actual, 0);
 
@@ -45,7 +47,7 @@ export default function PlanVsActualTab({ refreshKey }) {
     <div className="space-y-4" data-testid="plan-vs-actual-tab">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" className="rounded-sm" onClick={() => setStart(addDays(start, -7 * weeks))} data-testid="pva-prev">← Earlier</Button>
-        <Input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} className="w-40 h-9" data-testid="pva-start" />
+        <Input type="date" value={start} onChange={e => e.target.value && setStart(monday(e.target.value))} className="w-40 h-9" data-testid="pva-start" />
         <Button variant="outline" size="sm" className="rounded-sm" onClick={() => setStart(addDays(start, 7 * weeks))} data-testid="pva-next">Later →</Button>
         <select value={weeks} onChange={e => setWeeks(Number(e.target.value))} className="h-9 border border-zinc-200 rounded-sm text-sm px-2 bg-white" data-testid="pva-weeks">
           {[4, 8, 12].map(n => <option key={n} value={n}>{n} weeks</option>)}
@@ -97,7 +99,7 @@ export default function PlanVsActualTab({ refreshKey }) {
             <Legend wrapperStyle={{ fontSize: 12 }} formatter={(v) => <span className="text-zinc-700">{v}</span>} />
             <Bar yAxisId="m" dataKey="Planned" fill="#a1a1aa" radius={[2, 2, 0, 0]} />
             <Bar yAxisId="m" dataKey="Actual" fill="#18181b" radius={[2, 2, 0, 0]} />
-            <Line yAxisId="p" dataKey="Achieved %" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+            <Line yAxisId="p" dataKey="Achieved %" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
           </ComposedChart>
         </ResponsiveContainer>
       </div>

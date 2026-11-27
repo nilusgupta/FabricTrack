@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 15: Stage production log (PUT log_date/log_metres, DELETE log/{index}, legacy synthetic entry), GET /api/ppt/plan-vs-actual, enquiry_id job annotation (machine_name + actual_log), OpDialog Production log UI, Plan vs actual tab, and Print progress card on enquiry detail. Backend: 13 new pytest tests + 27 regression (iter13/14) = 40/40 pass. Frontend: all requested flows verified end-to-end via Playwright (desktop + mobile). No blocking bugs found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/ppt/jobs/{id}/ops/{op_id}", "issue": "log_date is not validated against today or the stage's planned window: future-dated entries are accepted, and output can be logged on a stage planned months ahead (counted as actual in the current week against another job's plan). Could be intentional; consider rejecting future dates."},
+      {"endpoint": "DELETE /api/ppt/jobs/{id}/ops/{op_id}/log/{index}", "issue": "Index-based delete can race: if two users edit the same stage, a stale index deletes the wrong entry. Consider giving each entry an id."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "ProductionLog remove", "issue": "remove() has no try/catch or error toast; a failed DELETE fails silently (unhandled promise).", "affected_selectors": ["production-log-delete-{i}"]}
+    ],
+    "design_issues": [
+      {"screen": "Plan vs actual", "issues": ["The chart's 'Achieved %' line plots weeks with planned=0 (pct null) as 0%, so it shows a false drop to 0. Use null or connectNulls=false so those points are skipped.", "pva-start shows the raw chosen date (e.g. 25 Nov), but the grid snaps to Monday (wk 23 Nov). Consider snapping the input too."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration15_production_log_pva.py", "/app/test_reports/pytest/pytest_iter15.xml"],
+  "action_items": [
+    "Optional: validate log_date (no future dates) in update_op",
+    "Optional: add try/catch + toast to ProductionLog.remove",
+    "Optional: in the PVA chart, don't plot null pct as 0"
+  ],
+  "critical_code_review_comments": [
+    "_op_log returns the stored list by reference; this works for append/pop because it is reassigned afterwards, but it is fragile.",
+    "plan_vs_actual query includes {'ops.actual_metres': {'$gt': 0}}, which scans every job that has ever logged output, whatever the range. Fine at the current scale.",
+    "Logged actual output on inactive machines is excluded from the totals (only active machines are listed)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration15_production_log_pva.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Tests made TEST_ machines/jobs (2029 dates) plus a TEST_ enquiry. The UI test made TEST_UI_Cust15 enquiry #28 with job PPT-0046. All were deleted by id and the DB check shows 0 TEST leftovers. PPT-0001 (700 m log on stage 1) is untouched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with REACT_APP_BACKEND_URL exported and -p no:xdist. test_iteration15 tests depend on order: the PVA class expects the log entries made by the TestProductionLog class. The legacy-log test uses pymongo directly (MONGO_URL/DB_NAME from backend/.env) to unset actual_log on a TEST job. Verified in the UI: the OpDialog shows no Actual m input; adding a log entry keeps unsaved status/remarks; move works; the job link on the enquiry card opens the job sheet; the card hides once the jobs are deleted."
+}

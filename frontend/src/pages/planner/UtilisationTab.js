@@ -4,7 +4,9 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { AlertTriangle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { addDays, fmtDay, todayISO } from './plannerUtils';
+import { addDays, fmtDay, isoWeekday, todayISO } from './plannerUtils';
+
+const monday = (iso) => addDays(iso, -isoWeekday(iso));
 
 const heat = (pct) => {
   if (pct > 100) return 'bg-rose-500 text-white';
@@ -15,7 +17,7 @@ const heat = (pct) => {
 };
 
 export default function UtilisationTab({ refreshKey }) {
-  const [start, setStart] = useState(todayISO());
+  const [start, setStart] = useState(monday(todayISO()));
   const [weeks, setWeeks] = useState(8);
   const [data, setData] = useState(null);
   const [week, setWeek] = useState(0);
@@ -36,7 +38,7 @@ export default function UtilisationTab({ refreshKey }) {
     <div className="space-y-4" data-testid="utilisation-tab">
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" size="sm" className="rounded-sm" onClick={() => setStart(addDays(start, -7 * weeks))} data-testid="util-prev">← Earlier</Button>
-        <Input type="date" value={start} onChange={e => e.target.value && setStart(e.target.value)} className="w-40 h-9" data-testid="util-start" />
+        <Input type="date" value={start} onChange={e => e.target.value && setStart(monday(e.target.value))} className="w-40 h-9" data-testid="util-start" />
         <Button variant="outline" size="sm" className="rounded-sm" onClick={() => setStart(addDays(start, 7 * weeks))} data-testid="util-next">Later →</Button>
         <select value={weeks} onChange={e => { setWeeks(Number(e.target.value)); setWeek(0); }} className="h-9 border border-zinc-200 rounded-sm text-sm px-2 bg-white" data-testid="util-weeks">
           {[4, 8, 12].map(n => <option key={n} value={n}>{n} weeks</option>)}

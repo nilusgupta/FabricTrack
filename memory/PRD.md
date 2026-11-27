@@ -230,3 +230,8 @@
 - 2026-11: "Send to print plan" button on enquiry detail (planner/SendToPlanButton.js) — opens New job dialog pre-filled
   from the enquiry (design=style no or ENQ-#, customer, fabric, metres from quantity, notes), linked to the enquiry (image carried);
   linked PPT jobs shown as status chips that deep-link to /planner?tab=jobs&job=<id>. Backend: GET /api/ppt/jobs?enquiry_id=.
+- 2026-11: Print progress card on enquiry detail (planner/PrintProgressCard.js) — stage stepper per linked PPT job (machine,
+  dates, actual/total m, remarks, late flag, expected end). Stage production log (day-wise actual output entries with ids,
+  no future dates; DELETE /api/ppt/jobs/{id}/ops/{op}/log/{entry_id}) replaces single "actual m" field in OpDialog.
+  Plan vs actual tab (/api/ppt/plan-vs-actual): per machine per week planned vs logged actual, achievement %, totals,
+  focusable planned/actual/achieved% chart. Tested iteration_15 (41/41 backend incl. regression).
