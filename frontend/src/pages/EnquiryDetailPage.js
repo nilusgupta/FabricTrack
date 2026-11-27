@@ -13,6 +13,7 @@ import { ArrowLeft, Save, Trash2, Clock, User, Upload, Camera, Image as ImageIco
 import { toast } from 'sonner';
 import { fileUrl } from '../lib/fileUrl';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { SendToPlanButton } from './planner/SendToPlanButton';
 
 function VoiceNotePlayer({ storagePath }) {
   const [blobUrl, setBlobUrl] = useState(null);
@@ -314,6 +315,7 @@ export default function EnquiryDetailPage() {
           <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <SendToPlanButton enquiry={enquiry} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
             <Button variant="outline" size="sm" onClick={async () => { if (window.confirm('Close this enquiry?')) { try { await api.put(`/enquiries/${id}/close`); toast.success('Enquiry closed'); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); } } }} data-testid="close-enquiry-button" className="border-amber-200 text-amber-700 hover:bg-amber-50">
               <XCircle className="w-3 h-3 mr-1" /> Close

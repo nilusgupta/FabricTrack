@@ -253,9 +253,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     # ---------- jobs ----------
     @router.get("/jobs")
-    async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None):
+    async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None, enquiry_id: Optional[str] = None):
         await get_current_user(request)
-        q = {}
+        q = {"enquiry_id": enquiry_id} if enquiry_id else {}
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]

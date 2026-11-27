@@ -227,3 +227,6 @@
   per-machine shutdowns, date ranges, overlapping merged; scheduler skips them; optional re-plan of affected jobs on add/delete;
   board marks closed cells); Routes tab (/api/ppt/templates: saved machine routes tagged by fabric/quality, picker in New job,
   auto-applied when fabric matches). Tested iteration_14 (28/28 backend after fix).
+- 2026-11: "Send to print plan" button on enquiry detail (planner/SendToPlanButton.js) — opens New job dialog pre-filled
+  from the enquiry (design=style no or ENQ-#, customer, fabric, metres from quantity, notes), linked to the enquiry (image carried);
+  linked PPT jobs shown as status chips that deep-link to /planner?tab=jobs&job=<id>. Backend: GET /api/ppt/jobs?enquiry_id=.

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -23,7 +24,8 @@ export default function JobsList({ machines, templates, isAdmin, refreshKey, onC
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
-  const [openId, setOpenId] = useState(null);
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState(params.get('job'));
 
   const load = useCallback(async () => {
     const r = await api.get('/ppt/jobs', { params: { status: status || undefined, search: search || undefined } });

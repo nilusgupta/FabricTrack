@@ -63,12 +63,12 @@ const TemplatePicker = ({ templates, value, onPick }) => (
   </select>
 );
 
-export const JobFormDialog = ({ open, machines, templates = [], onClose, onSaved }) => {
+export const JobFormDialog = ({ open, machines, templates = [], prefill = null, onClose, onSaved }) => {
   const [form, setForm] = useState(blank(machines));
   const [tplId, setTplId] = useState('');
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setForm(blank(machines)); setTplId(''); setAuto(true); } }, [open, machines]);
+  useEffect(() => { if (open) { setForm({ ...blank(machines), ...(prefill || {}) }); setTplId(''); setAuto(true); } }, [open, machines, prefill]);
   const applyTemplate = (t, isAuto = false) => {
     setAuto(isAuto);
     setTplId(t ? t.id : '');
@@ -103,10 +103,12 @@ export const JobFormDialog = ({ open, machines, templates = [], onClose, onSaved
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
       <DialogContent className="max-w-2xl rounded-sm max-h-[90vh] overflow-y-auto" data-testid="job-form-dialog">
-        <DialogHeader><DialogTitle>New print job</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{prefill?.enquiry_id ? 'Send to print plan' : 'New print job'}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="grid md:grid-cols-2 gap-5">
           <div className="space-y-3">
-            <EnquiryLink onPick={pickEnquiry} />
+            {prefill?.enquiry_id ? (
+              <div className="text-xs border border-zinc-200 bg-zinc-50 rounded-sm px-3 py-2" data-testid="job-linked-enquiry">Linked to enquiry <b>#{prefill.enquiry_number}</b></div>
+            ) : <EnquiryLink onPick={pickEnquiry} />}
             <div><Label>Design no *</Label><Input required value={form.design_no} onChange={set('design_no')} data-testid="job-design-input" /></div>
             <div className="grid grid-cols-2 gap-2">
               <div><Label>Customer</Label><Input value={form.customer_name} onChange={set('customer_name')} data-testid="job-customer-input" /></div>
