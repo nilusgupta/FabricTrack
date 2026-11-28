@@ -331,6 +331,8 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
     async def delete_lot(lot_id: str, request: Request):
         await require_admin(request)
         await db.pp_lots.delete_one({"id": lot_id})
+        ids = [d["id"] for d in await db.pp_designs.find({"lot_id": lot_id}, {"_id": 0, "id": 1}).to_list(5000)]
+        await db.ppt_jobs.update_many({"design_id": {"$in": ids}}, {"$set": {"design_id": ""}})
         await db.pp_designs.delete_many({"lot_id": lot_id})
         return {"ok": True}
 
@@ -406,6 +408,7 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
     async def delete_design(design_id: str, request: Request):
         await get_current_user(request)
         await db.pp_designs.delete_one({"id": design_id})
+        await db.ppt_jobs.update_many({"design_id": design_id}, {"$set": {"design_id": ""}})
         return {"ok": True}
 
     # ---------- print groups & job ticket ----------

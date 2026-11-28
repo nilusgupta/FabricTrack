@@ -6,6 +6,7 @@ import secrets
 from datetime import datetime, timezone, timedelta, date
 from typing import Optional, List, Dict, Literal
 
+from pymongo.errors import DuplicateKeyError
 from fastapi import APIRouter, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
@@ -339,7 +340,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         counter = await db.counters.find_one_and_update(
             {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
         job["job_no"] = f"PPT-{counter['seq']:04d}"
-        await db.ppt_jobs.insert_one(job)
+        try:
+            await db.ppt_jobs.insert_one(job)
+        except DuplicateKeyError:
+            raise HTTPException(status_code=409, detail="This design already has a line job")
         job.pop("_id", None)
         return _job_summary(job, date.today())
 

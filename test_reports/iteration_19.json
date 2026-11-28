@@ -1,0 +1,19 @@
+{
+  "summary": "Tested line jobs from design register (backend + UI) and admin-only PPT Setup. Backend: 7 new tests + 99 regression = 106/106 pass. UI: Design register 'Pending · no line job' filter, '+ Line job' dialog prefill (design/party/quality/balance/delivery), job-linked-design chip, create -> row shows PPT job link (navigates to /planner?tab=jobs&job=id) and design leaves the filter; Line jobs 'New line job' design-register search dropdown excludes already-linked design, pick fills form, Change clears; create works. Non-admin (sales) user: no PPT Setup nav, /planner-setup redirects to /planner, backend machines/holidays/settings writes 403. Reports PPT tabs (6) and planner tabs render without errors. All test data cleaned up.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "POST /api/ppt/jobs (design_id)", "issue": "Duplicate check is find_one-then-insert with no unique index on ppt_jobs.design_id; two concurrent submits can create two jobs for one design (low risk)."},
+    {"endpoint": "DELETE /api/pp/lots/{id} / design delete", "issue": "Deleting a lot/design leaves linked ppt_jobs with a dangling design_id (no cascade/unlink)."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": [
+    {"screen": "JobFormDialog", "issues": ["Start/Due date use native <input type=date> rather than shadcn Calendar (pre-existing)"]}
+  ]},
+  "test_report_links": ["/app/backend/tests/test_iteration19_line_jobs_from_designs.py", "/app/test_reports/pytest/pytest_iter19.xml", "/app/tests/ui19_setup.py"],
+  "action_items": ["Optional: add partial unique index on ppt_jobs.design_id (non-empty) to harden 409", "Optional: unlink/cascade line jobs when a design/lot is deleted"],
+  "critical_code_review_comments": ["print_plan.list_designs loads all jobs with design_id each call (to_list(30000)) - fine now, consider projection/index for scale", "No functional bugs found in the new code"],
+  "updated_files": ["/app/backend/tests/test_iteration19_line_jobs_from_designs.py", "/app/tests/ui19_setup.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "TEST_ lots/designs, 2-3 line jobs and a TEST_ sales user created and deleted by id",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run iteration13-19 tests together (106 pass). ui19_setup.py setup/cleanup creates lot+2 designs+sales user for UI testing. Designs filter testid designs-filter-for-line; job link design-line-job-{id}."
+}

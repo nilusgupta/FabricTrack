@@ -2089,6 +2089,7 @@ logger = logging.getLogger(__name__)
 @app.on_event("startup")
 async def startup():
     await db.users.create_index("email", unique=True)
+    await db.ppt_jobs.create_index("design_id", unique=True, partialFilterExpression={"design_id": {"$type": "string", "$gt": ""}})
     await db.login_attempts.create_index("identifier")
     await db.stages.create_index("id", unique=True)
     await db.enquiries.create_index("id", unique=True)
