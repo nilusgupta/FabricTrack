@@ -5,6 +5,7 @@ from datetime import datetime, timezone, timedelta, date
 from fastapi import APIRouter, Request, HTTPException
 
 from ppt import _job_summary, _op_end
+from print_plan import lot_ready
 
 LINK_DAYS = 30
 
@@ -61,6 +62,22 @@ def build_router(db, get_current_user) -> APIRouter:
             raise HTTPException(status_code=404, detail="This link is not valid")
         today = date.today()
         jobs = [_job_summary(j, today) async for j in db.ppt_jobs.find({"enquiry_id": link["enquiry_id"]}, {"_id": 0})]
+        lots = await db.pp_lots.find({"enquiry_id": link["enquiry_id"]}, {"_id": 0}).to_list(50)
+        if lots and not jobs:
+            designs = await db.pp_designs.find({"lot_id": {"$in": [l["id"] for l in lots]}}, {"_id": 0}).to_list(2000)
+            order = sum(d["order_meters"] for d in designs)
+            printed = sum(d.get("printed_meters", 0) for d in designs)
+            if all(l["meters_received"] and l.get("meters_dispatched", 0) >= l["meters_received"] for l in lots) or (order and printed >= order):
+                status = "completed"
+            elif printed > 0:
+                status = "in_production"
+            elif all(lot_ready(l) for l in lots):
+                status = "scheduled"
+            else:
+                status = "received"
+            dates = [l["delivery_date"] for l in lots if l.get("delivery_date")]
+            return {"reference": enq.get("enquiry_number"), "status": status, "expected_date": max(dates) if dates else None,
+                    "updated_at": None, "link_expires_at": link["expires_at"]}
         if not jobs:
             status, expected = ("closed", None) if enq.get("status") == "closed" else ("received", None)
         elif all(j["status"] == "completed" for j in jobs):

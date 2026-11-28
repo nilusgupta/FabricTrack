@@ -8,6 +8,8 @@ from typing import Optional, List, Dict, Literal
 
 from fastapi import APIRouter, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
+
+from print_plan import SETTINGS_DEFAULTS, speed_capacity
 from pydantic import BaseModel, Field
 
 OP_STATUSES = ["planned", "in_progress", "done", "on_hold", "rejected"]
@@ -17,10 +19,14 @@ MAX_SCAN_DAYS = 400
 class MachineIn(BaseModel):
     name: str
     process: str = ""
-    daily_capacity: float = Field(gt=0)
+    daily_capacity: float = Field(default=0, ge=0)
     off_days: List[int] = Field(default=[6])
     order: int = 0
     is_active: bool = True
+    role: Literal["", "pretreat", "printer", "steamer", "washer", "stenter"] = ""
+    share: float = Field(default=1, ge=0, le=1)
+    speed_m_min: float = Field(default=0, ge=0)
+    ends: int = Field(default=1, ge=1)
 
 
 class JobIn(BaseModel):
@@ -222,10 +228,15 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await db.ppt_jobs.replace_one({"id": job["id"]}, job)
         return job
 
-    def _check_machine(body: MachineIn):
+    async def _check_machine(body: MachineIn):
         if any(d not in range(7) for d in body.off_days):
             raise HTTPException(status_code=400, detail="Off days must be 0 (Mon) to 6 (Sun)")
         body.off_days = sorted(set(body.off_days))
+        if body.speed_m_min > 0:
+            s = {**SETTINGS_DEFAULTS, **(await db.pp_settings.find_one({"_id": "main"}, {"_id": 0}) or {})}
+            body.daily_capacity = speed_capacity(s, body.speed_m_min, body.ends)
+        if body.daily_capacity <= 0:
+            raise HTTPException(status_code=400, detail="Enter a daily capacity or a speed")
 
     # ---------- machines ----------
     @router.get("/machines")
@@ -236,7 +247,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.post("/machines")
     async def create_machine(body: MachineIn, request: Request):
         await require_admin(request)
-        _check_machine(body)
+        await _check_machine(body)
         if await db.ppt_machines.find_one({"name": body.name}):
             raise HTTPException(status_code=400, detail="Machine already exists")
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_at": _now()}
@@ -247,7 +258,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.put("/machines/{machine_id}")
     async def update_machine(machine_id: str, body: MachineIn, request: Request):
         await require_admin(request)
-        _check_machine(body)
+        await _check_machine(body)
         if await db.ppt_machines.find_one({"name": body.name, "id": {"$ne": machine_id}}):
             raise HTTPException(status_code=400, detail="Machine already exists")
         res = await db.ppt_machines.update_one({"id": machine_id}, {"$set": body.model_dump()})

@@ -16,7 +16,9 @@ export default function CustomerMasterPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
-  const [form, setForm] = useState({ name: '' });
+  const [form, setForm] = useState({ name: '', team: '' });
+  const [teams, setTeams] = useState([]);
+  useEffect(() => { api.get('/pp/settings').then(r => setTeams(r.data.teams.map(t => t.name))).catch(() => {}); }, []);
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [saving, setSaving] = useState(false);
@@ -31,8 +33,8 @@ export default function CustomerMasterPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openCreate = () => { setEditItem(null); setForm({ name: '' }); setDialogOpen(true); };
-  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name }); setDialogOpen(true); };
+  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '' }); setDialogOpen(true); };
+  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '' }); setDialogOpen(true); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -94,6 +96,13 @@ export default function CustomerMasterPage() {
                 <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Name *</Label>
                 <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required data-testid="customer-name-input" className="border-zinc-200" placeholder="Customer name" />
               </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Order team</Label>
+                <select value={form.team} onChange={e => setForm({ ...form, team: e.target.value })} data-testid="customer-team-select" className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white">
+                  <option value="">No team</option>
+                  {teams.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </div>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} className="rounded-sm border-zinc-200">Cancel</Button>
                 <Button type="submit" disabled={saving} data-testid="customer-save-button" className="bg-zinc-900 hover:bg-zinc-800 text-white rounded-sm">{saving ? 'Saving...' : (editItem ? 'Update' : 'Create')}</Button>
@@ -120,18 +129,20 @@ export default function CustomerMasterPage() {
             <TableHeader>
               <TableRow className="bg-zinc-50 hover:bg-zinc-50">
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Name</TableHead>
+                <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Team</TableHead>
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500 w-[100px]">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                [...Array(3)].map((_, i) => <TableRow key={i}><TableCell colSpan={2}><div className="h-4 bg-zinc-100 rounded-sm animate-pulse" /></TableCell></TableRow>)
+                [...Array(3)].map((_, i) => <TableRow key={i}><TableCell colSpan={3}><div className="h-4 bg-zinc-100 rounded-sm animate-pulse" /></TableCell></TableRow>)
               ) : filteredCustomers.length === 0 ? (
-                <TableRow><TableCell colSpan={2} className="text-center py-8 text-zinc-400">{search ? 'No customers match your search' : 'No customers yet'}</TableCell></TableRow>
+                <TableRow><TableCell colSpan={3} className="text-center py-8 text-zinc-400">{search ? 'No customers match your search' : 'No customers yet'}</TableCell></TableRow>
               ) : (
                 visibleCustomers.map(c => (
                   <TableRow key={c.id} data-testid={`customer-row-${c.id}`}>
                     <TableCell className="font-medium text-zinc-900">{c.name}</TableCell>
+                    <TableCell className="text-zinc-600 text-sm" data-testid={`customer-team-${c.id}`}>{c.team || '—'}</TableCell>
                     <TableCell>
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" onClick={() => openEdit(c)} data-testid={`edit-customer-${c.id}`}><Pencil className="w-3.5 h-3.5 text-zinc-500" /></Button>

@@ -1,0 +1,55 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import api from '../../../lib/api';
+import { Input } from '../../../components/ui/input';
+import { Search } from 'lucide-react';
+import { TH, TD, Box, Empty, Pill, n0, dday } from './ui';
+
+const FILTERS = ['', 'Ready', 'Waiting', 'Part printed', 'Printed'];
+
+export default function DesignsTab({ refreshKey, onChanged }) {
+  const [rows, setRows] = useState([]);
+  const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
+  const [limit, setLimit] = useState(200);
+  const load = useCallback(async () => {
+    setRows((await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined } })).data);
+  }, [status, search]);
+  useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load, refreshKey]);
+
+  const save = async (d, v) => { await api.put(`/pp/designs/${d.id}`, { printed_meters: Number(v || 0) }); load(); onChanged(); };
+
+  return (
+    <div className="space-y-3" data-testid="designs-tab">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative w-full sm:w-60"><Search className="w-4 h-4 absolute left-2.5 top-2.5 text-zinc-400" />
+          <Input placeholder="Lot, design, colour, party…" value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-9" data-testid="designs-search" /></div>
+        {FILTERS.map(f => (
+          <button key={f || 'all'} type="button" onClick={() => setStatus(f)} data-testid={`designs-filter-${(f || 'all').replace(' ', '-').toLowerCase()}`}
+            className={`text-xs px-2.5 py-1 border rounded-sm ${status === f ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200'}`}>{f || 'All'}</button>
+        ))}
+        <span className="text-xs text-zinc-500 ml-auto">{rows.length} designs · add designs from a lot</span>
+      </div>
+      <Box>
+        <table className="w-full text-xs">
+          <thead className="bg-zinc-50"><tr>{['Lot', 'Design', 'Colourway', 'Order m', 'Party', 'Quality', 'Width', 'PT', 'Delivery', 'Pri', 'Lot ready', 'Printed m', 'Print date', 'Balance', 'Status', 'Print group', 'Team'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
+          <tbody>
+            {rows.slice(0, limit).map(d => (
+              <tr key={d.id} className="border-t border-zinc-100" data-testid={`design-row-${d.id}`}>
+                <td className={`${TD} font-mono`}>{d.lot_no}</td><td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
+                <td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td><td className={`${TD} max-w-[140px] truncate`}>{d.party}</td><td className={TD}>{d.quality}</td>
+                <td className={TD}>{d.width}</td><td className={TD}>{d.pt_method}</td><td className={TD}>{dday(d.delivery_date)}</td><td className={TD}>{d.priority}</td>
+                <td className={`${TD} font-bold ${d.lot_ready ? 'text-emerald-700' : 'text-zinc-400'}`}>{d.lot_ready ? 'READY' : 'NO'}</td>
+                <td className={TD}><input key={`${d.id}-${d.printed_meters}`} type="number" min="0" defaultValue={d.printed_meters || ''} data-testid={`design-printed-${d.id}`}
+                  onBlur={e => Number(e.target.value || 0) !== (d.printed_meters || 0) && save(d, e.target.value)} className="w-20 h-7 border border-zinc-200 rounded-sm px-1.5 tabular-nums" /></td>
+                <td className={TD}>{dday(d.print_date)}</td><td className={`${TD} tabular-nums font-semibold`}>{n0(d.balance)}</td>
+                <td className={TD}><Pill v={d.status} /></td><td className={`${TD} text-zinc-500 max-w-[220px] truncate`} title={d.group_key}>{d.group_key}</td><td className={TD}>{d.team || '—'}</td>
+              </tr>
+            ))}
+            {!rows.length && <Empty cols={17} text="No designs." />}
+          </tbody>
+        </table>
+      </Box>
+      {rows.length > limit && <button type="button" className="text-xs underline text-zinc-600" onClick={() => setLimit(l => l + 200)} data-testid="designs-show-more">Show more ({rows.length - limit} left)</button>}
+    </div>
+  );
+}

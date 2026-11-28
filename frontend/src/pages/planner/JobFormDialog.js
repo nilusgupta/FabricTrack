@@ -24,7 +24,7 @@ const defaultRoute = (machines) => {
   }).map(m => m.id);
 };
 
-const EnquiryLink = ({ onPick }) => {
+export const EnquiryLink = ({ onPick }) => {
   const [q, setQ] = useState('');
   const [hits, setHits] = useState([]);
   useEffect(() => {

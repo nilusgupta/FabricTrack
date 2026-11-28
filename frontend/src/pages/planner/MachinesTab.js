@@ -9,19 +9,20 @@ import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { WEEKDAYS } from './plannerUtils';
 import { toast } from 'sonner';
 
-const EMPTY = { name: '', process: '', daily_capacity: '', off_days: [6], order: 0, is_active: true };
+const EMPTY = { name: '', process: '', daily_capacity: '', off_days: [6], order: 0, is_active: true, role: '', share: 1, speed_m_min: 0, ends: 1 };
+const ROLES = [['', 'Other'], ['pretreat', 'Pretreatment'], ['printer', 'Printer'], ['steamer', 'Steamer'], ['washer', 'Washing'], ['stenter', 'Stenter']];
 
 export default function MachinesTab({ machines, isAdmin, onChanged }) {
   const [form, setForm] = useState(null);
   const [editId, setEditId] = useState(null);
 
   const openNew = () => { setEditId(null); setForm({ ...EMPTY, order: machines.length }); };
-  const openEdit = (m) => { setEditId(m.id); setForm({ ...m }); };
+  const openEdit = (m) => { setEditId(m.id); setForm({ ...EMPTY, ...m }); };
   const toggleDay = (i) => setForm(f => ({ ...f, off_days: f.off_days.includes(i) ? f.off_days.filter(d => d !== i) : [...f.off_days, i] }));
 
   const save = async (e) => {
     e.preventDefault();
-    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity), off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active };
+    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity) || 0, off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active, role: form.role, share: Number(form.share), speed_m_min: Number(form.speed_m_min) || 0, ends: Number(form.ends) || 1 };
     try {
       if (editId) await api.put(`/ppt/machines/${editId}`, body); else await api.post('/ppt/machines', body);
       toast.success('Machine saved'); setForm(null); onChanged();
@@ -67,7 +68,16 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
                 <div className="col-span-2"><Label>Process</Label><Input placeholder="Printing, Steaming…" value={form.process} onChange={e => setForm({ ...form, process: e.target.value })} data-testid="machine-process-input" /></div>
                 <div><Label>Order</Label><Input type="number" value={form.order} onChange={e => setForm({ ...form, order: e.target.value })} data-testid="machine-order-input" /></div>
               </div>
-              <div><Label>Daily capacity (m)</Label><Input required type="number" min="1" value={form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label>Speed (m/min)</Label><Input type="number" min="0" value={form.speed_m_min} onChange={e => setForm({ ...form, speed_m_min: e.target.value })} data-testid="machine-speed-input" /></div>
+                <div><Label>Ends</Label><Input type="number" min="1" value={form.ends} onChange={e => setForm({ ...form, ends: e.target.value })} data-testid="machine-ends-input" /></div>
+                <div><Label>Daily capacity (m)</Label><Input required={!(Number(form.speed_m_min) > 0)} disabled={Number(form.speed_m_min) > 0} type="number" min="1" value={form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
+              </div>
+              <p className="text-[11px] text-zinc-500 -mt-1">With a speed, capacity = speed × 60 × running hours × efficiency × ends (from Print planning → Settings).</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label>Line role</Label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white" data-testid="machine-role-select">{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
+                <div><Label>Share of fabric (0–1)</Label><Input type="number" step="0.05" min="0" max="1" value={form.share} onChange={e => setForm({ ...form, share: e.target.value })} data-testid="machine-share-input" /></div>
+              </div>
               <div>
                 <Label>Off days</Label>
                 <div className="flex gap-1 mt-1">

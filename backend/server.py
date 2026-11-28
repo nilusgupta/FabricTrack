@@ -284,9 +284,11 @@ class DepartmentHierarchyUpdate(BaseModel):
 
 class CustomerCreate(BaseModel):
     name: str
+    team: str = ""
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = None
+    team: Optional[str] = None
 
 class FabricTypeCreate(BaseModel):
     name: str
@@ -1357,7 +1359,7 @@ async def create_customer(req: CustomerCreate, request: Request):
     if existing:
         raise HTTPException(status_code=400, detail="Customer already exists")
     cust_id = secrets.token_hex(12)
-    doc = {"id": cust_id, "name": req.name, "created_at": datetime.now(timezone.utc).isoformat()}
+    doc = {"id": cust_id, "name": req.name, "team": req.team, "created_at": datetime.now(timezone.utc).isoformat()}
     await db.customers.insert_one(doc)
     return {k: v for k, v in doc.items() if k != "_id"}
 
@@ -2040,6 +2042,9 @@ app.include_router(build_ppt_router(db, get_current_user, require_admin))
 
 from share_links import build_router as build_share_router  # noqa: E402
 app.include_router(build_share_router(db, get_current_user))
+
+from print_plan import build_router as build_print_plan_router  # noqa: E402
+app.include_router(build_print_plan_router(db, get_current_user, require_admin))
 
 # CORS
 app.add_middleware(
