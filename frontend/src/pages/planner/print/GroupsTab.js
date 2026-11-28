@@ -3,7 +3,7 @@ import api from '../../../lib/api';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../components/ui/dialog';
-import { CalendarPlus, Ticket } from 'lucide-react';
+import { CalendarPlus } from 'lucide-react';
 import { TH, TD, Box, Empty, n0, dday, tomorrowISO } from './ui';
 import { toast } from 'sonner';
 
@@ -41,7 +41,7 @@ export const AddRunDialog = ({ group, groups, onClose, onSaved, defaultDate }) =
   );
 };
 
-export default function GroupsTab({ refreshKey, onChanged, openTicket }) {
+export default function GroupsTab({ refreshKey, onChanged }) {
   const [d, setD] = useState(null);
   const [adding, setAdding] = useState(null);
   const load = () => api.get('/pp/groups').then(r => setD(r.data));
@@ -69,7 +69,6 @@ export default function GroupsTab({ refreshKey, onChanged, openTicket }) {
                 <td className={`${TD} font-semibold ${ADVICE[g.advice] || ''}`}>{g.advice}</td><td className={TD}>{g.team || '—'}</td>
                 <td className={`${TD} flex gap-1`}>
                   <Button size="sm" variant="outline" className="h-7 rounded-sm" onClick={() => setAdding(g)} data-testid={`group-plan-${g.suggested_order}`}><CalendarPlus className="w-3.5 h-3.5 mr-1" /> Plan</Button>
-                  <Button size="sm" variant="ghost" className="h-7" onClick={() => openTicket(g.group_key)} data-testid={`group-ticket-${g.suggested_order}`}><Ticket className="w-3.5 h-3.5" /></Button>
                 </td>
               </tr>
             ))}

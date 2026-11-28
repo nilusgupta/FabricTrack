@@ -9,7 +9,7 @@ import { Plus, Edit2, Trash2 } from 'lucide-react';
 import { WEEKDAYS } from './plannerUtils';
 import { toast } from 'sonner';
 
-const EMPTY = { name: '', process: '', daily_capacity: '', off_days: [6], order: 0, is_active: true, role: '', share: 1, speed_m_min: 0, ends: 1 };
+const EMPTY = { name: '', process: '', daily_capacity: '', off_days: [6], order: 0, is_active: true, role: '', share: 1, speed_m_min: 0, ends: 1, lead_time_days: 1 };
 const ROLES = [['', 'Other'], ['pretreat', 'Pretreatment'], ['printer', 'Printer'], ['steamer', 'Steamer'], ['washer', 'Washing'], ['stenter', 'Stenter']];
 
 export default function MachinesTab({ machines, isAdmin, onChanged }) {
@@ -25,7 +25,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity) || 0, off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active, role: form.role, share: Number(form.share), speed_m_min: Number(form.speed_m_min) || 0, ends: Number(form.ends) || 1 };
+    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity) || 0, off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active, role: form.role, share: Number(form.share), speed_m_min: Number(form.speed_m_min) || 0, ends: Number(form.ends) || 1, lead_time_days: Math.max(0, parseInt(form.lead_time_days, 10) || 0) };
     try {
       if (editId) await api.put(`/ppt/machines/${editId}`, body); else await api.post('/ppt/machines', body);
       toast.success('Machine saved'); setForm(null); onChanged();
@@ -41,7 +41,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
   return (
     <div className="space-y-3" data-testid="machines-tab">
       <div className="flex items-center justify-between">
-        <p className="text-sm text-zinc-500">Machines in route order. Capacity is metres per working day.</p>
+        <p className="text-sm text-zinc-500">Line stages in route order. Capacity is metres per working day; lead time is days before the next stage can start.</p>
         {isAdmin && <Button size="sm" className="rounded-sm" onClick={openNew} data-testid="add-machine-btn"><Plus className="w-4 h-4 mr-1" /> Add machine</Button>}
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white divide-y divide-zinc-100">
@@ -52,7 +52,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
               <div className="font-semibold text-zinc-800">{m.name} {!m.is_active && <span className="text-[10px] text-zinc-400 font-normal">(inactive)</span>}</div>
               <div className="text-xs text-zinc-500">{m.process || '—'} · off: {[...(m.off_days || [])].sort((a, b) => a - b).map(d => WEEKDAYS[d]).join(', ') || 'none'}</div>
             </div>
-            <span className="font-mono text-xs text-zinc-700">{m.daily_capacity} m/day</span>
+            <span className="font-mono text-xs text-zinc-700">{m.daily_capacity} m/day · lead {m.lead_time_days ?? 1}d</span>
             {isAdmin && <>
               <Button variant="ghost" size="icon" onClick={() => openEdit(m)} data-testid={`edit-machine-${m.id}`}><Edit2 className="w-4 h-4" /></Button>
               <Button variant="ghost" size="icon" onClick={() => remove(m)} data-testid={`delete-machine-${m.id}`}><Trash2 className="w-4 h-4 text-rose-500" /></Button>
@@ -77,7 +77,8 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
                 <div><Label>Daily capacity (m)</Label><Input required={!(Number(form.speed_m_min) > 0)} disabled={Number(form.speed_m_min) > 0} type="number" min="1" value={Number(form.speed_m_min) > 0 ? speedCap(form) : form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
               </div>
               <p className="text-[11px] text-zinc-500 -mt-1">With a speed, capacity = speed × 60 × running hours × efficiency × ends (from Print planning → Settings).</p>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
+                <div><Label>Lead time (days)</Label><Input type="number" min="0" max="60" value={form.lead_time_days} onChange={e => setForm({ ...form, lead_time_days: e.target.value })} data-testid="machine-lead-input" /></div>
                 <div><Label>Line role</Label><select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white" data-testid="machine-role-select">{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
                 <div><Label>Share of fabric (0–1)</Label><Input type="number" step="0.05" min="0" max="1" value={form.share} onChange={e => setForm({ ...form, share: e.target.value })} data-testid="machine-share-input" /></div>
               </div>

@@ -13,6 +13,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
   const [open, setOpen] = useState(null);
   if (!job) return null;
   const byId = Object.fromEntries(machines.map(m => [m.id, m]));
+  const isRun = job.source === 'print_run';
 
   const reschedule = async () => {
     try { const r = await api.post(`/ppt/jobs/${job.id}/reschedule`); toast.success(`Re-planned — finishes ${fmtDay(r.data.projected_end)}`); onChanged(); }
@@ -51,7 +52,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
           </div>
           <div className="space-y-1.5">
             {job.ops.map(op => (
-              <button key={op.id} type="button" onClick={() => setOpen(opItem(op))} data-testid={`job-op-${op.id}`}
+              <button key={op.id} type="button" disabled={isRun && op.seq === 0} title={isRun && op.seq === 0 ? 'Enter printer actuals in the Daily print plan' : ''} onClick={() => setOpen(opItem(op))} data-testid={`job-op-${op.id}`}
                 className="w-full flex items-center gap-3 border border-zinc-200 rounded-sm px-3 py-2 text-left hover:bg-zinc-50 transition-colors">
                 <span className="w-5 h-5 grid place-items-center bg-zinc-900 text-white text-[10px] rounded-sm">{op.seq + 1}</span>
                 <div className="flex-1 min-w-0">
@@ -63,8 +64,8 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
             ))}
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" className="flex-1 rounded-sm" onClick={reschedule} data-testid="job-reschedule-btn"><RefreshCw className="w-4 h-4 mr-1.5" /> Re-plan from today</Button>
-            {isAdmin && <Button variant="outline" className="rounded-sm text-rose-600" onClick={remove} data-testid="job-delete-btn"><Trash2 className="w-4 h-4" /></Button>}
+            <Button variant="outline" className="flex-1 rounded-sm" onClick={reschedule} data-testid="job-reschedule-btn"><RefreshCw className="w-4 h-4 mr-1.5" /> Re-plan {isRun ? 'later stages' : 'from today'}</Button>
+            {isAdmin && !isRun && <Button variant="outline" className="rounded-sm text-rose-600" onClick={remove} data-testid="job-delete-btn"><Trash2 className="w-4 h-4" /></Button>}
           </div>
         </div>
         <OpDialog item={open} machines={machines} onClose={() => setOpen(null)} onSaved={onChanged} />

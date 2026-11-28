@@ -59,13 +59,13 @@ export const LotDialog = ({ open, lot, prefill = null, onClose, onSaved }) => {
               <select value={f.priority} onChange={set('priority')} className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white" data-testid="lot-priority-select"><option>Normal</option><option>High</option></select>
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-2 items-end">
+          {lot && <div className="grid grid-cols-3 gap-2 items-end">
             <div><Label>PT done</Label>
               <select value={f.pt_done} onChange={set('pt_done')} className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white" data-testid="lot-pt-select"><option value="N">No</option><option value="Y">Yes (padded)</option><option value="Online">Online</option></select>
             </div>
             <label className="flex items-center gap-2 text-sm h-9"><Checkbox checked={f.files_ok} onCheckedChange={v => setF(p => ({ ...p, files_ok: !!v }))} data-testid="lot-files-checkbox" /> Files OK</label>
             <label className="flex items-center gap-2 text-sm h-9"><Checkbox checked={f.sample_approved} onCheckedChange={v => setF(p => ({ ...p, sample_approved: !!v }))} data-testid="lot-approved-checkbox" /> Sample approved</label>
-          </div>
+          </div>}
           <div><Label>Remarks</Label><Input value={f.remarks} onChange={set('remarks')} data-testid="lot-remarks-input" /></div>
           <Button type="submit" className="w-full rounded-sm" data-testid="lot-save-btn">Save lot</Button>
         </form>

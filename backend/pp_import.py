@@ -175,4 +175,52 @@ def build_router(db, get_current_user) -> APIRouter:
             await db.counters.update_one({"_id": "pp_lot"}, {"$max": {"seq": max_seq}}, upsert=True)
         return {**summary, "imported": True}
 
+    @router.post("/import-customers")
+    async def import_customers(request: Request, file: UploadFile = File(...), confirm: bool = Form(False)):
+        await get_current_user(request)
+        from openpyxl import load_workbook
+        data = await file.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            raise HTTPException(status_code=400, detail="File is larger than 15 MB")
+        try:
+            wb = load_workbook(io.BytesIO(data), data_only=True, read_only=True)
+        except Exception:
+            raise HTTPException(status_code=400, detail="Could not read the file — upload an .xlsx workbook")
+        s = await db.pp_settings.find_one({"_id": "main"}, {"_id": 0, "teams": 1}) or {}
+        team_names = {t["name"].lower(): t["name"] for t in s.get("teams") or SETTINGS_DEFAULTS["teams"]}
+        rows, name_col, team_col = [], None, None
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                cells = [_norm(c) for c in row]
+                if name_col is None:
+                    for i, c in enumerate(cells):
+                        if c in ("customer", "customername", "party", "partyname", "name", "buyer"):
+                            name_col = i
+                        if c in ("team", "orderteam"):
+                            team_col = i
+                    continue
+                name = str(row[name_col] or "").strip() if name_col < len(row) else ""
+                if name:
+                    team = str(row[team_col] or "").strip() if team_col is not None and team_col < len(row) else ""
+                    rows.append((name, team))
+            if name_col is not None:
+                break
+        wb.close()
+        if name_col is None:
+            raise HTTPException(status_code=400, detail="No column named Customer / Party / Name found")
+        existing = {c["name"].lower() async for c in db.customers.find({}, {"_id": 0, "name": 1})}
+        new, skipped, seen = [], [], set()
+        for name, team in rows:
+            key = name.lower()
+            if key in existing or key in seen:
+                skipped.append({"name": name, "reason": "Already exists" if key in existing else "Duplicate in file"})
+                continue
+            seen.add(key)
+            t = team_names.get(team.lower(), "")
+            new.append({"name": name, "team": t, "team_note": "" if t or not team else f"'{team}' is not a team — left blank"})
+        if confirm and new:
+            now = datetime.now(timezone.utc).isoformat()
+            await db.customers.insert_many([{"id": secrets.token_hex(12), "name": c["name"], "team": c["team"], "created_at": now} for c in new])
+        return {"new": new, "skipped": skipped, "imported": bool(confirm and new)}
+
     return router

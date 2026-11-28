@@ -1,0 +1,43 @@
+{
+  "summary": "Tested the merge of print planning and machine planning on backend and frontend. New suite tests/test_iteration17_run_sync.py: 10/10 pass. It covers: a run creating ppt job run-<id> (source print_run, job_no 'RUN dd/mm #seq', printer/steamer/washer/stenter ops, printer on the run date, steamer/washer/stenter on D+1/D+2/D+3); steamer capacity split across days when 2 runs share it; holidays pushing the steamer out; PUT planned_meters/date updating the job; PUT actual_meters marking printer done with actual_log and downstream metres = actual; clear_actual reverting it; the printer-op move guard (400 'Move this print run in the Daily print plan') while a washer move with cascade still works; reorder and auto-sequence refreshing job_no seq; POST /pp/runs/sync (401 without auth, ok as admin); DELETE run deleting the job; GET /pp/lots?enquiry_id= filtering, with next_run_date and designs. Regression: iteration 16 suite 35/35 pass; iterations 13-15 suites 41/41 pass. Frontend: all 19 planner-tab-* testids are present and clickable with no page errors. There is no planner-mode toggle and no routes/templates tab. Line jobs has no new-job-btn and shows the info text. A run added through the UI in the Daily print plan (2026-12-15, 2500 m) appeared on the Machine board as chips on the printer (15 Dec), steamer (16), washer (17) and stenter (18). Enquiry flow, run on a TEST_ enquiry (#38): send-to-plan opens lot-dialog with lot-linked-enquiry, and party, quality, metres (parsed from '1500m'), remarks and inward date are prefilled. Saving creates the enquiry-lot chip and the print-progress-lot card. Clicking the chip opens /planner?tab=lots&lot=<id> with lot-sheet visible. /track/:token shows 'Order received' from the lot. Everything passes, but a code review and probes found sync and guard gaps (below).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/ppt/jobs/run-<id> , DELETE /api/ppt/jobs/run-<id> , POST /api/ppt/jobs/run-<id>/reschedule , PUT /api/ppt/jobs/run-<id>/ops/<printerOp>", "issue": "Only /move is guarded for print_run jobs. Probes showed: (1) PUT job edited design_no and metres on a run job; (2) DELETE removed the job but the pp_run stayed, so the Daily plan and the Machine board drifted apart until the next sync or restart re-created it; (3) a PUT on the printer op set it to done with 900 m but pp_runs.actual_meters stayed null, and the next sync reverts it; (4) reschedule (_replan from first_open=0) can move the printer off the run date, for example a past run without an actual, or more than 20000 m, which splits across days. The UI exposes all of these in JobDetailSheet: job-delete-btn, job-reschedule-btn, and OpDialog on the printer op."},
+      {"endpoint": "sync_run (ppt.py), triggered by any run edit, reorder/auto-sequence, /pp/runs/sync and every backend startup", "issue": "Manual downstream moves are overwritten. A probe moved the washer to 2033-01-20 (200), then POST /pp/runs/sync put it back to 2033-01-12. Because sync_all runs on startup, every restart or hot reload wipes the planners' manual washer/stenter/steamer moves."},
+      {"endpoint": "PUT /api/pp/runs/{id} with date", "issue": "Remaining runs on the old day keep their stored seq. In the probe, 2 runs were on D and run #1 was moved away. The Daily plan shows the remaining run as seq 1 (day_runs renumbers the view), but its job_no stays 'RUN dd/mm #2'. Renumber and resync the old day when the date changes."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "JobDetailSheet for print_run / older jobs", "issue": "The Line jobs info says 'Older jobs are read-only', but the sheet still offers Delete, 'Re-plan from today' and per-op edits (OpDialog) for both older jobs and print-run jobs. For run jobs, hide delete, reschedule and the printer-op edit, or route them to the Daily print plan.", "selector": "[data-testid=job-delete-btn], [data-testid=job-reschedule-btn], [data-testid^=job-op-]", "priority": "MEDIUM"},
+      {"component": "JobsList empty state", "issue": "The empty state still says 'No jobs yet — create one to auto-plan it.' The New job button is gone, so this should point users to the Daily print plan.", "selector": "[data-testid=jobs-list]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Line jobs / Machine board chips", "issues": ["design_no for run jobs is 'Party · Quality', which repeats the Customer/Fabric column and the board chip text. Consider showing the lot/design numbers from the group instead."]},
+      {"screen": "Planner tab bar", "issues": ["19 tabs overflow horizontally even at desktop width (Party pending, Reprints and the Setup group are cut off until you scroll). This is acceptable but easy to miss; consider wrapping or a group dropdown."]},
+      {"screen": "Lot dialog / Daily plan / Board", "issues": ["Native browser date inputs are used (type=date) instead of a shadcn calendar (this was already the case)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration17_run_sync.py", "/app/test_reports/pytest/iteration17.xml", "/app/backend/tests/test_iteration16_print_plan.py"],
+  "action_items": [
+    "Guard print_run jobs in ppt PUT /jobs/{id}, DELETE /jobs/{id}, POST /jobs/{id}/reschedule (never move op 0), and PUT /ops/{op0}: return 400 or forward to pp_runs, and hide these controls in JobDetailSheet for source='print_run'.",
+    "Keep manual downstream moves across sync_run, or at least stop running sync_all on every startup (run it once as a migration, or only for runs whose job is missing or stale).",
+    "When a run's date changes in PUT /pp/runs/{id}, renumber the old day's seq and resync those jobs so job_no '#n' matches the Daily plan.",
+    "Update the JobsList empty-state text."
+  ],
+  "critical_code_review_comments": [
+    "sync_run uses the first active machine per role; with 2 printers, a run is always shown on the first one. This is acceptable for now but worth documenting.",
+    "When a machine's role is removed, its old op (including any downstream actual_log) is dropped on the next sync without warning.",
+    "list_lots?enquiry_id runs 2 DB queries per lot (N+1). This is fine at the current scale.",
+    "sync_run does not call _job_summary before storing; summaries are computed on read, which is fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration17_run_sync.py"],
+  "success_rate": {"backend": "100% (10/10 new, 35/35 it16, 41/41 it13-15)", "frontend": "100% of requested flows"},
+  "test_credentials": "admin@example.com / admin123 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "None kept. Test runs (2032/2033 dates, TEST_ parties), a TEST_ holiday, TEST_ lots/designs, a UI run on 2026-12-15, TEST_ enquiry #38 (with its lot L-0060 and share link) were all deleted by id. Final state: jobs RUN 29/11 #1 and RUN 28/11 #1, lot L-0001, 9 machines, no holidays. Same as before.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the suites with REACT_APP_BACKEND_URL exported (the tests do not load the frontend .env). Line roles: printer 8d64690a162aeff9 (20000/day), steamer 6fcae6b2b5b114ea (65000), washer 3938baed9f391776, stenter 1e2f33d1a7c6ea2a. Use far-future dates (2032+) for capacity assertions. Enquiry #22 has no customer or fabric, so prefill tests need an enquiry with customer_name/fabric_type (create a TEST_ one). Creating a share link disables an enquiry's existing link, so only do it on TEST_ enquiries."
+}

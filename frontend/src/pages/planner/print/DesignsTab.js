@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import api from '../../../lib/api';
 import { Input } from '../../../components/ui/input';
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
+import { Button } from '../../../components/ui/button';
+import { AddDesignsDialog } from './AddDesignsDialog';
 import { TH, TD, Box, Empty, Pill, n0, dday } from './ui';
 
 const FILTERS = ['', 'Ready', 'Waiting', 'Part printed', 'Printed'];
@@ -11,6 +13,7 @@ export default function DesignsTab({ refreshKey, onChanged }) {
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(200);
+  const [adding, setAdding] = useState(false);
   const load = useCallback(async () => {
     setRows((await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined } })).data);
   }, [status, search]);
@@ -27,7 +30,8 @@ export default function DesignsTab({ refreshKey, onChanged }) {
           <button key={f || 'all'} type="button" onClick={() => setStatus(f)} data-testid={`designs-filter-${(f || 'all').replace(' ', '-').toLowerCase()}`}
             className={`text-xs px-2.5 py-1 border rounded-sm ${status === f ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200'}`}>{f || 'All'}</button>
         ))}
-        <span className="text-xs text-zinc-500 ml-auto">{rows.length} designs · add designs from a lot</span>
+        <span className="text-xs text-zinc-500 ml-auto">{rows.length} designs</span>
+        <Button size="sm" className="rounded-sm" onClick={() => setAdding(true)} data-testid="add-designs-btn"><Plus className="w-4 h-4 mr-1" /> Add designs</Button>
       </div>
       <Box>
         <table className="w-full text-xs">
@@ -49,6 +53,7 @@ export default function DesignsTab({ refreshKey, onChanged }) {
           </tbody>
         </table>
       </Box>
+      <AddDesignsDialog open={adding} onClose={() => setAdding(false)} onSaved={() => { load(); onChanged(); }} />
       {rows.length > limit && <button type="button" className="text-xs underline text-zinc-600" onClick={() => setLimit(l => l + 200)} data-testid="designs-show-more">Show more ({rows.length - limit} left)</button>}
     </div>
   );

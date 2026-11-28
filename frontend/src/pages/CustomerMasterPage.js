@@ -5,6 +5,7 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
+import { ImportCustomersButton } from './planner/print/ImportCustomersButton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Plus, Pencil, Trash2, UserCircle, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -83,6 +84,8 @@ export default function CustomerMasterPage() {
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">Customer Master</h1>
           <p className="text-sm text-zinc-500 mt-1">{customers.length} customers{search ? ` · ${filteredCustomers.length} match` : ''}</p>
         </div>
+        <div className="flex gap-2">
+        <ImportCustomersButton onDone={fetchData} />
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogTrigger asChild>
             <Button onClick={openCreate} data-testid="create-customer-button" className="bg-zinc-900 hover:bg-zinc-800 text-white rounded-sm">
@@ -110,6 +113,7 @@ export default function CustomerMasterPage() {
             </form>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
       <Card className="bg-white border-zinc-200 rounded-sm">
         <CardContent className="p-0">

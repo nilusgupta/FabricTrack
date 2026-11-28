@@ -27,6 +27,7 @@ class MachineIn(BaseModel):
     share: float = Field(default=1, ge=0, le=1)
     speed_m_min: float = Field(default=0, ge=0)
     ends: int = Field(default=1, ge=1)
+    lead_time_days: int = Field(default=1, ge=0, le=60)
 
 
 class JobIn(BaseModel):
@@ -105,6 +106,11 @@ def _now() -> str:
 
 def _op_end(op) -> Optional[date]:
     return max((_d(p["date"]) for p in op.get("planned", [])), default=None)
+
+
+def _lead(machines, op) -> timedelta:
+    m = machines.get(op["machine_id"]) or {}
+    return timedelta(days=m.get("lead_time_days", 1))
 
 
 def _job_summary(job, today: date):
@@ -201,17 +207,20 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         loads = await _loads({o["id"] for o in ops[from_seq:] if o["status"] != "done"})
         start = _d(job["start_date"])
         prev_end = _op_end(ops[from_seq - 1]) if from_seq > 0 else None
+        prev_lead = _lead(machines, ops[from_seq - 1]) if from_seq > 0 else timedelta(days=1)
         for i in range(from_seq, len(ops)):
             op = ops[i]
             if i == from_seq and machine_override:
                 op["machine_id"] = machine_override
             if op["status"] == "done":
                 prev_end = _op_end(op) or prev_end
+                prev_lead = _lead(machines, op)
                 continue
             machine = machines.get(op["machine_id"])
             if not machine:
                 raise HTTPException(status_code=400, detail="Machine not found in route")
-            earliest = first_date if (i == from_seq and first_date) else max(start, prev_end + timedelta(days=1) if prev_end else start)
+            earliest = first_date if (i == from_seq and first_date) else max(start, prev_end + prev_lead if prev_end else start)
+            prev_lead = _lead(machines, op)
             op["planned"] = _allocate(job["metres"], machine, earliest, loads, holidays)
             prev_end = _op_end(op)
         return job
@@ -336,14 +345,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return await _save(job)
 
     async def _replan(job):
-        first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done"), None)
+        first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done" and not (job.get("source") == "print_run" and i == 0)), None)
         if first_open is None:
             return _job_summary(job, date.today())
         today = date.today()
         earliest = max(_d(job["start_date"]), today)
         prev_end = _op_end(job["ops"][first_open - 1]) if first_open > 0 else None
         if prev_end:
-            earliest = max(earliest, prev_end + timedelta(days=1))
+            earliest = max(earliest, prev_end + _lead({m["id"]: m for m in await _machines()}, job["ops"][first_open - 1]))
         await _schedule(job, first_open, earliest)
         return await _save(job)
 
@@ -355,6 +364,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.delete("/jobs/{job_id}")
     async def delete_job(job_id: str, request: Request):
         await require_admin(request)
+        if job_id.startswith("run-"):
+            raise HTTPException(status_code=400, detail="Delete this run in the Daily print plan")
         await db.ppt_jobs.delete_one({"id": job_id})
         return {"ok": True}
 
@@ -365,6 +376,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         op = next((o for o in job["ops"] if o["id"] == op_id), None)
         if not op:
             raise HTTPException(status_code=404, detail="Stage not found")
+        if job.get("source") == "print_run" and op["seq"] == 0:
+            raise HTTPException(status_code=400, detail="Enter printer actuals in the Daily print plan")
         if body.status is not None:
             if body.status not in OP_STATUSES:
                 raise HTTPException(status_code=400, detail="Invalid status")
@@ -414,8 +427,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if body.machine_id and not await db.ppt_machines.find_one({"id": body.machine_id, "is_active": True}):
             raise HTTPException(status_code=400, detail="Machine not found or inactive")
         prev_end = _op_end(job["ops"][idx - 1]) if idx > 0 else None
-        if prev_end and _d(body.date) <= prev_end:
-            raise HTTPException(status_code=400, detail=f"Previous stage finishes {prev_end.isoformat()}; pick a later date")
+        if prev_end:
+            ready = prev_end + _lead({m["id"]: m for m in await _machines()}, job["ops"][idx - 1])
+            if _d(body.date) < ready:
+                raise HTTPException(status_code=400, detail=f"Previous stage hands over on {ready.isoformat()}; pick that date or later")
         if body.cascade:
             await _schedule(job, idx, _d(body.date), body.machine_id)
         else:
@@ -717,8 +732,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                "colourways": "", "metres": metres, "start_date": run["date"], "due_date": "", "priority": "normal",
                "remarks": run.get("remarks", ""), "enquiry_id": "", "image_path": "", "enquiry_number": "", "source": "print_run",
                "run_id": run["id"], "ops": ops, "created_at": (job or {}).get("created_at") or _now()}
-        if len(ops) > 1:
-            await _schedule(job, 1, _d(run["date"]) + timedelta(days=1))
+        sig = f"{run['date']}|{run['planned_meters']}|{run.get('actual_meters')}|{'/'.join(o['machine_id'] for o in ops)}"
+        if len(ops) > 1 and job.get("sync_sig") != sig:
+            await _schedule(job, 1, _d(run["date"]) + _lead({m["id"]: m for m in ms}, ops[0]))
+        job["sync_sig"] = sig
         job["updated_at"] = _now()
         await db.ppt_jobs.replace_one({"id": jid}, job, upsert=True)
 

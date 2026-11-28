@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../../lib/api';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Printer, Shuffle, Ticket, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Plus, Printer, Shuffle, Trash2 } from 'lucide-react';
 import { TH, TD, Box, Empty, n0, dday, hhmm, tomorrowISO, printHtml, esc } from './ui';
 import { AddRunDialog } from './GroupsTab';
 import { addDays } from '../plannerUtils';
@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 
 const GAP_REASONS = ['', 'No ready work', 'Machine breakdown', 'Power cut', 'Head cleaning', 'Fabric problem', 'File problem', 'Manpower', 'Other'];
 
-export default function PrintPlanTab({ refreshKey, onChanged, openTicket }) {
+export default function PrintPlanTab({ refreshKey, onChanged }) {
   const [day, setDay] = useState(tomorrowISO());
   const [d, setD] = useState(null);
   const [groups, setGroups] = useState([]);
@@ -71,7 +71,6 @@ export default function PrintPlanTab({ refreshKey, onChanged, openTicket }) {
                 <td className={TD}><input key={`r${r.id}${r.remarks}`} defaultValue={r.remarks} onBlur={e => e.target.value !== r.remarks && upd(r, { remarks: e.target.value })} className="w-28 h-7 border border-zinc-200 rounded-sm px-1.5" data-testid={`run-remarks-${r.id}`} /></td>
                 <td className={TD}>{r.team || '—'}</td><td className={`${TD} text-rose-600 font-semibold`}>{r.day_check}</td>
                 <td className={`${TD} flex gap-1`}>
-                  <button type="button" onClick={() => openTicket(r.group_key)} className="text-zinc-400 hover:text-zinc-900" data-testid={`run-ticket-${r.id}`}><Ticket className="w-3.5 h-3.5" /></button>
                   <button type="button" onClick={() => del(r)} className="text-zinc-400 hover:text-rose-600" data-testid={`run-delete-${r.id}`}><Trash2 className="w-3.5 h-3.5" /></button>
                 </td>
               </tr>

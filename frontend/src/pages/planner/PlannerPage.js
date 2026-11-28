@@ -15,7 +15,6 @@ import LotsTab from './print/LotsTab';
 import DesignsTab from './print/DesignsTab';
 import GroupsTab from './print/GroupsTab';
 import PrintPlanTab from './print/PrintPlanTab';
-import JobTicketTab from './print/JobTicketTab';
 import LineBalanceTab from './print/LineBalanceTab';
 import CapacityTab from './print/CapacityTab';
 import { TeamsTab, PartiesTab } from './print/TeamsPartiesTabs';
@@ -23,10 +22,10 @@ import ReprintsTab from './print/ReprintsTab';
 import SettingsTab from './print/SettingsTab';
 
 const TABS = [
-  ['Plan', [['dashboard', 'Dashboard'], ['lots', 'Lot register'], ['designs', 'Design register'], ['groups', 'Print groups'], ['plan', 'Daily print plan'], ['ticket', 'Job ticket']]],
+  ['Plan', [['dashboard', 'Dashboard'], ['lots', 'Lot register'], ['designs', 'Design register'], ['groups', 'Print groups'], ['plan', 'Daily print plan']]],
   ['Line', [['board', 'Machine board'], ['daily', 'Machine day sheet'], ['jobs', 'Line jobs'], ['line', 'Line balance']]],
   ['Reports', [['capacity', 'Capacity'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual'], ['teams', 'Teams'], ['parties', 'Party pending'], ['reprints', 'Reprints']]],
-  ['Setup', [['machines', 'Machines'], ['holidays', 'Holidays'], ['settings', 'Settings']]],
+  ['Setup', [['machines', 'Line stages'], ['holidays', 'Holidays'], ['settings', 'Settings']]],
 ];
 
 export default function PlannerPage() {
@@ -37,7 +36,6 @@ export default function PlannerPage() {
   const [machines, setMachines] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [teams, setTeams] = useState([]);
-  const [ticketKey, setTicketKey] = useState('');
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadMachines = useCallback(async () => { setMachines((await api.get('/ppt/machines')).data); }, []);
@@ -46,7 +44,6 @@ export default function PlannerPage() {
   useEffect(() => { loadMachines(); loadHolidays(); loadTeams(); }, [loadMachines, loadHolidays, loadTeams]);
   const bump = () => setRefreshKey(k => k + 1);
   const goTo = (t) => setParams({ tab: t }, { replace: true });
-  const openTicket = (key) => { setTicketKey(key); goTo('ticket'); };
 
   return (
     <div className="space-y-5" data-testid="planner-page">
@@ -69,9 +66,8 @@ export default function PlannerPage() {
         <TabsContent value="dashboard"><PrintDashboard refreshKey={refreshKey} goTo={goTo} /></TabsContent>
         <TabsContent value="lots"><LotsTab isAdmin={isAdmin} teams={teams} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="designs"><DesignsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="groups"><GroupsTab refreshKey={refreshKey} onChanged={bump} openTicket={openTicket} /></TabsContent>
-        <TabsContent value="plan"><PrintPlanTab refreshKey={refreshKey} onChanged={bump} openTicket={openTicket} /></TabsContent>
-        <TabsContent value="ticket"><JobTicketTab groupKey={ticketKey} setGroupKey={setTicketKey} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
+        <TabsContent value="groups"><GroupsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
+        <TabsContent value="plan"><PrintPlanTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="line"><LineBalanceTab refreshKey={refreshKey} /></TabsContent>
         <TabsContent value="capacity"><CapacityTab refreshKey={refreshKey} /></TabsContent>
         <TabsContent value="teams"><TeamsTab refreshKey={refreshKey} /></TabsContent>

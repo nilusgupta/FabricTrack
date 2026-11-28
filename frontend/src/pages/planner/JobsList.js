@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { Input } from '../../components/ui/input';
-import { Search } from 'lucide-react';
+import { Plus, Search } from 'lucide-react';
+import { Button } from '../../components/ui/button';
+import { JobFormDialog } from './JobFormDialog';
 import { StatusPill } from './StatusPill';
 import { JobDetailSheet } from './JobDetailSheet';
 import { fmtDay } from './plannerUtils';
@@ -23,6 +25,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
   const [search, setSearch] = useState('');
   const [params] = useSearchParams();
   const [openId, setOpenId] = useState(params.get('job'));
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     const r = await api.get('/ppt/jobs', { params: { status: status || undefined, search: search || undefined } });
@@ -44,7 +47,8 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
               className={`text-xs px-2.5 py-1 border rounded-sm transition-colors ${status === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>{l}</button>
           ))}
         </div>
-        <span className="text-xs text-zinc-500 ml-auto">Line jobs are created from the Daily print plan. Older jobs are read-only.</span>
+        <span className="text-xs text-zinc-500 ml-auto">Print runs from the Daily print plan appear here automatically.</span>
+        <Button size="sm" className="rounded-sm" onClick={() => setCreating(true)} disabled={!machines.length} data-testid="new-job-btn"><Plus className="w-4 h-4 mr-1" /> New line job</Button>
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">
         <table className="w-full text-xs">
@@ -65,10 +69,11 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
                 <td className="px-3 py-2"><StatusPill status={j.status} job testId={`job-status-${j.id}`} /></td>
               </tr>
             ))}
-            {jobs.length === 0 && <tr><td colSpan={9} className="px-3 py-10 text-center text-zinc-400">{machines.length ? 'No jobs yet — create one to auto-plan it.' : 'Add machines first.'}</td></tr>}
+            {jobs.length === 0 && <tr><td colSpan={9} className="px-3 py-10 text-center text-zinc-400">{machines.length ? 'No line jobs yet — add a run in the Daily print plan or create a line job.' : 'Add machines first.'}</td></tr>}
           </tbody>
         </table>
       </div>
+      <JobFormDialog open={creating} machines={machines} onClose={() => setCreating(false)} onSaved={() => { load(); onChanged(); }} />
       <JobDetailSheet job={openJob} machines={machines} isAdmin={isAdmin} onClose={() => setOpenId(null)} onChanged={() => { load(); onChanged(); }} />
     </div>
   );

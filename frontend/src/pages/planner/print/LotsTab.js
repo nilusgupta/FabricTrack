@@ -12,10 +12,6 @@ import { toast } from 'sonner';
 
 const FILTERS = [['open', 'Open'], ['alerts', 'Alerts'], ['Waiting', 'Waiting'], ['Ready', 'Ready'], ['Part printed', 'Part printed'], ['Printed', 'Printed'], ['Dispatched', 'Dispatched'], ['', 'All']];
 
-const Check = ({ checked, onChange, testId }) => (
-  <input type="checkbox" checked={!!checked} onChange={e => onChange(e.target.checked)} onClick={e => e.stopPropagation()} data-testid={testId} className="w-4 h-4 accent-zinc-900 cursor-pointer" />
-);
-
 export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
   const [lots, setLots] = useState([]);
   const [status, setStatus] = useState(new URLSearchParams(window.location.search).get('lot') ? '' : 'open');
@@ -50,32 +46,27 @@ export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
       </div>
       <Box>
         <table className="w-full text-xs">
-          <thead className="bg-zinc-50"><tr>{['Lot', 'Inward', 'Party', 'Quality', 'Width', 'Metres', 'Designs', 'Delivery', 'Pri', 'PT', 'Files', 'Approved', 'Ready?', 'Waiting for', 'Printed', 'Balance', 'Status', 'Alert', 'Team'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
+          <thead className="bg-zinc-50"><tr>{['Lot', 'Inward', 'Party', 'Quality', 'Width', 'Metres', 'Delivery', 'Pri', 'Ready?', 'Waiting for', 'Printed', 'Balance', 'Status', 'Alert', 'Team'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
           <tbody>
             {lots.map(l => (
               <tr key={l.id} onClick={() => setOpenId(l.id)} className="border-t border-zinc-100 hover:bg-amber-50/40 cursor-pointer" data-testid={`lot-row-${l.id}`}>
                 <td className={`${TD} font-mono font-semibold`}>{l.lot_no}</td><td className={TD}>{dday(l.inward_date)}</td>
                 <td className={`${TD} max-w-[160px] truncate`}>{l.party}</td><td className={TD}>{l.quality}</td><td className={TD}>{l.width}</td>
-                <td className={`${TD} tabular-nums`}>{n0(l.meters_received)}</td><td className={TD}>{l.designs_count}</td>
+                <td className={`${TD} tabular-nums`}>{n0(l.meters_received)}</td>
                 <td className={TD}>{dday(l.delivery_date)}</td><td className={TD}>{l.priority === 'High' ? <b className="text-rose-600">High</b> : 'Normal'}</td>
-                <td className={TD} onClick={e => e.stopPropagation()}>
-                  <select value={l.pt_done} onChange={e => patch(l, { pt_done: e.target.value })} className={SEL} data-testid={`lot-pt-${l.id}`}><option value="N">N</option><option value="Y">Y</option><option value="Online">Online</option></select>
-                </td>
-                <td className={TD}><Check checked={l.files_ok} onChange={v => patch(l, { files_ok: v })} testId={`lot-files-${l.id}`} /></td>
-                <td className={TD}><Check checked={l.sample_approved} onChange={v => patch(l, { sample_approved: v })} testId={`lot-approved-${l.id}`} /></td>
                 <td className={`${TD} font-bold ${l.ready ? 'text-emerald-700' : 'text-zinc-400'}`} data-testid={`lot-ready-${l.id}`}>{l.ready ? 'READY' : 'NO'}</td>
                 <td className={`${TD} text-amber-700`}>{l.waiting_for}</td>
                 <td className={`${TD} tabular-nums`}>{n0(l.printed_meters)}</td><td className={`${TD} tabular-nums font-semibold`}>{n0(l.balance)}</td>
                 <td className={TD}><Pill v={l.status} testId={`lot-status-${l.id}`} /></td><td className={TD}><Alert v={l.alert} /></td><td className={TD}>{l.team || '—'}</td>
               </tr>
             ))}
-            {!lots.length && <Empty cols={19} text="No lots here. Add a lot when fabric arrives." />}
+            {!lots.length && <Empty cols={15} text="No lots here. Add a lot when fabric arrives." />}
           </tbody>
         </table>
       </Box>
       <ImportLotsDialog open={importing} onClose={() => setImporting(false)} onDone={() => { load(); onChanged(); }} />
       <LotDialog open={dialog.open} lot={dialog.lot} onClose={() => setDialog({ open: false, lot: null })} onSaved={() => { load(); onChanged(); }} />
-      <LotSheet lot={openLot} isAdmin={isAdmin} onClose={() => setOpenId(null)} onEdit={l => setDialog({ open: true, lot: l })} onChanged={() => { load(); onChanged(); }} />
+      <LotSheet lot={openLot} isAdmin={isAdmin} onPatch={patch} onClose={() => setOpenId(null)} onEdit={l => setDialog({ open: true, lot: l })} onChanged={() => { load(); onChanged(); }} />
     </div>
   );
 }

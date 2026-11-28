@@ -538,6 +538,7 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
         data = {k: v for k, v in body.model_dump(exclude={"clear_actual"}).items() if v is not None}
         if body.clear_actual:
             data["actual_meters"] = None
+        before = await db.pp_runs.find_one({"id": run_id}, {"_id": 0, "date": 1})
         if "date" in data:
             data["date"] = _d(data["date"]).isoformat()
             last = await db.pp_runs.find_one({"date": data["date"]}, sort=[("seq", -1)])
@@ -547,14 +548,26 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             raise HTTPException(status_code=404, detail="Run not found")
         run = await db.pp_runs.find_one({"id": run_id}, {"_id": 0})
         await sync_run(run)
+        if before and before["date"] != run["date"]:
+            await renumber(before["date"])
         return run
 
     @router.delete("/runs/{run_id}")
     async def delete_run(run_id: str, request: Request):
         await get_current_user(request)
-        await db.pp_runs.delete_one({"id": run_id})
+        before = await db.pp_runs.find_one_and_delete({"id": run_id}, {"_id": 0, "date": 1})
         await sync_run({"id": run_id}, delete=True)
+        if before:
+            await renumber(before["date"])
         return {"ok": True}
+
+    async def renumber(day):
+        i = 0
+        async for r in db.pp_runs.find({"date": day}, {"_id": 0}).sort("seq", 1):
+            i += 1
+            if r["seq"] != i:
+                await db.pp_runs.update_one({"id": r["id"]}, {"$set": {"seq": i}})
+            await sync_run({**r, "seq": i})
 
     async def sync_all():
         async for r in db.pp_runs.find({}, {"_id": 0}).sort("date", 1):

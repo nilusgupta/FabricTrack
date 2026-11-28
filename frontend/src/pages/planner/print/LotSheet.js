@@ -14,7 +14,7 @@ const parseRows = (text) => text.split('\n').map(l => l.trim()).filter(Boolean).
   return { design_no: p[0], colourway: p.length > 2 ? p[1] : '', order_meters: p[p.length - 1] };
 });
 
-export const LotSheet = ({ lot, isAdmin, onClose, onEdit, onChanged }) => {
+export const LotSheet = ({ lot, isAdmin, onPatch, onClose, onEdit, onChanged }) => {
   const [designs, setDesigns] = useState([]);
   const [paste, setPaste] = useState('');
   const load = useCallback(async () => {
@@ -49,6 +49,15 @@ export const LotSheet = ({ lot, isAdmin, onClose, onEdit, onChanged }) => {
               <Button variant="outline" size="sm" className="rounded-sm" onClick={() => onEdit(lot)} data-testid="lot-edit-btn"><Edit2 className="w-3.5 h-3.5 mr-1" /> Edit</Button>
               {isAdmin && <Button variant="outline" size="sm" className="rounded-sm text-rose-600" onClick={delLot} data-testid="lot-delete-btn"><Trash2 className="w-3.5 h-3.5" /></Button>}
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 border border-zinc-200 rounded-sm px-3 py-2 text-xs" data-testid="lot-ready-checks">
+            <span className="font-semibold text-zinc-700">Ready checks</span>
+            <label className="flex items-center gap-1.5">PT
+              <select value={lot.pt_done} onChange={e => onPatch(lot, { pt_done: e.target.value })} className="h-7 border border-zinc-200 rounded-sm px-1 bg-white" data-testid="lot-sheet-pt"><option value="N">Not done</option><option value="Y">Done (padded)</option><option value="Online">Online</option></select></label>
+            {[['files_ok', 'Files OK'], ['sample_approved', 'Sample approved']].map(([k, l]) => (
+              <label key={k} className="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={!!lot[k]} onChange={e => onPatch(lot, { [k]: e.target.checked })} className="w-4 h-4 accent-zinc-900" data-testid={`lot-sheet-${k}`} />{l}</label>
+            ))}
+            <span className={`ml-auto font-bold ${lot.ready ? 'text-emerald-700' : 'text-zinc-400'}`} data-testid="lot-sheet-ready">{lot.ready ? 'READY' : 'NOT READY'}</span>
           </div>
           <div className="grid grid-cols-4 gap-2 text-xs">
             {[['Received', lot.meters_received], ['Design order', sumOrder], ['Printed', lot.printed_meters], ['Balance', lot.balance]].map(([k, v]) => (

@@ -133,10 +133,10 @@ export const JobFormDialog = ({ open, machines, templates = [], prefill = null, 
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase tracking-wide text-zinc-500">Route (stages)</Label>
-            <TemplatePicker templates={templates} value={tplId} onPick={(t) => applyTemplate(t, false)} />
+            {templates.length > 0 && <TemplatePicker templates={templates} value={tplId} onPick={(t) => applyTemplate(t, false)} />}
             {auto && tplId && <p className="text-[11px] text-emerald-700" data-testid="job-template-auto-hint">Auto-selected from fabric — pick another to override.</p>}
             <RouteBuilder machines={machines} route={form.route} onChange={route => setForm(f => ({ ...f, route }))} />
-            <p className="text-[11px] text-zinc-500">Each stage is booked on the machine's free capacity, starting the day after the previous stage finishes.</p>
+            <p className="text-[11px] text-zinc-500">Each stage is booked on its free capacity, starting after the previous stage's lead time.</p>
           </div>
           <Button type="submit" disabled={busy || !form.route.length} className="md:col-span-2 rounded-sm" data-testid="job-submit-btn">{busy ? 'Planning…' : 'Create & auto-plan'}</Button>
         </form>
