@@ -1358,6 +1358,7 @@ async def create_customer(req: CustomerCreate, request: Request):
     existing = await db.customers.find_one({"name": req.name})
     if existing:
         raise HTTPException(status_code=400, detail="Customer already exists")
+    await _check_team(req.team)
     cust_id = secrets.token_hex(12)
     doc = {"id": cust_id, "name": req.name, "team": req.team, "created_at": datetime.now(timezone.utc).isoformat()}
     await db.customers.insert_one(doc)
@@ -1369,10 +1370,29 @@ async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
     update_data = {k: v for k, v in req.model_dump().items() if v is not None}
     if not update_data:
         raise HTTPException(status_code=400, detail="No fields to update")
-    result = await db.customers.update_one({"id": cust_id}, {"$set": update_data})
-    if result.matched_count == 0:
+    if "team" in update_data:
+        await _check_team(update_data["team"])
+    old = await db.customers.find_one({"id": cust_id}, {"_id": 0})
+    if not old:
         raise HTTPException(status_code=404, detail="Customer not found")
+    await db.customers.update_one({"id": cust_id}, {"$set": update_data})
+    new_name = update_data.get("name")
+    if new_name and new_name != old["name"]:
+        await db.pp_lots.update_many({"party": old["name"]}, {"$set": {"party": new_name}})
+        await db.pp_reprints.update_many({"party": old["name"]}, {"$set": {"party": new_name}})
+        async for r in db.pp_runs.find({"party": old["name"]}, {"_id": 0, "id": 1, "group_key": 1}):
+            await db.pp_runs.update_one({"id": r["id"]}, {"$set": {"party": new_name, "group_key": new_name + r["group_key"][len(old["name"]):]}})
     return await db.customers.find_one({"id": cust_id}, {"_id": 0})
+
+
+async def _check_team(team):
+    if not team:
+        return
+    s = await db.pp_settings.find_one({"_id": "main"}, {"_id": 0, "teams": 1})
+    from print_plan import SETTINGS_DEFAULTS
+    names = [t["name"] for t in (s or {}).get("teams") or SETTINGS_DEFAULTS["teams"]]
+    if team not in names:
+        raise HTTPException(status_code=400, detail=f"Team must be one of: {', '.join(names)}")
 
 @api_router.delete("/customers/{cust_id}")
 async def delete_customer(cust_id: str, request: Request):

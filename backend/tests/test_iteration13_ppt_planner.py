@@ -67,7 +67,8 @@ class TestMachines:
         r = admin.get(f"{API}/machines")
         assert r.status_code == 200
         names = [m["name"] for m in r.json()]
-        assert any("Kornit" in n for n in names)
+        # sample Kornit machines were intentionally replaced by seeded line stages (iteration 16)
+        assert any("printer" in n.lower() for n in names)
         assert all("_id" not in m for m in r.json())
 
     def test_create_update_dup(self, admin, state):
@@ -79,7 +80,7 @@ class TestMachines:
         r = admin.put(f"{API}/machines/{m['id']}", json={"name": m["name"], "process": "TESTPROC", "daily_capacity": 500, "off_days": [6], "order": 98})
         assert r.status_code == 200 and r.json()["order"] == 98
         assert admin.put(f"{API}/machines/nonexist", json={"name": "x", "daily_capacity": 1}).status_code == 404
-        assert admin.post(f"{API}/machines", json={"name": "TEST_zero", "daily_capacity": 0}).status_code == 422
+        assert admin.post(f"{API}/machines", json={"name": "TEST_zero", "daily_capacity": 0}).status_code in (400, 422)
         st["B"] = _mk_machine(admin, state, "B", 1000)
 
     def test_non_admin_forbidden(self, admin, state):

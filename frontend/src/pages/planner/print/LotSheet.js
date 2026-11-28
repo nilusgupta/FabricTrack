@@ -66,7 +66,7 @@ export const LotSheet = ({ lot, isAdmin, onClose, onEdit, onChanged }) => {
                   <tr key={d.id} className="border-t border-zinc-100" data-testid={`lot-design-${d.id}`}>
                     <td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
                     <td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td>
-                    <td className={TD}><input type="number" min="0" defaultValue={d.printed_meters || ''} onBlur={e => Number(e.target.value || 0) !== (d.printed_meters || 0) && setPrinted(d, e.target.value)}
+                    <td className={TD}><input key={`${d.id}-${d.printed_meters}`} type="number" min="0" defaultValue={d.printed_meters || ''} onBlur={e => Number(e.target.value || 0) !== (d.printed_meters || 0) && setPrinted(d, e.target.value)}
                       className="w-20 h-7 border border-zinc-200 rounded-sm px-1.5 tabular-nums" data-testid={`lot-design-printed-${d.id}`} /></td>
                     <td className={`${TD} tabular-nums`}>{n0(d.balance)}</td><td className={TD}><Pill v={d.status} /></td>
                     <td className={TD}><button type="button" onClick={() => del(d)} className="text-zinc-400 hover:text-rose-600" data-testid={`lot-design-delete-${d.id}`}><X className="w-3.5 h-3.5" /></button></td>

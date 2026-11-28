@@ -59,7 +59,7 @@ def user(admin, st):
                                                   "role": "user", "department": ""})
     if r.status_code not in (200, 201):
         pytest.skip(f"cannot create user {r.status_code} {r.text}")
-    st["user_id"] = r.json().get("id") or r.json().get("user", {}).get("id")
+    st["user_id"] = r.json().get("_id") or r.json().get("id")
     return _login({"email": email, "password": "Test12345!"})
 
 

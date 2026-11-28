@@ -1,0 +1,52 @@
+{
+  "summary": "Tested the Print planning rebuild (/api/pp/*) end to end on backend and frontend, and re-ran the iteration 13-15 machine planner suites. New suite test_iteration16_print_plan.py: 34/35 pass. It checked the derived formulas against hand calculations: lot status, waiting_for and alerts (OVERDUE, DUE SOON, CHASE APPROVAL); group ready, waiting and planned metres; printer_hours; advice; suggested_order with the 0.5-day High priority bonus; days_ready; job ticket order and est_hours; run changeovers 0/20/5 min; planned start/end times (08:00-11:36, +5 min party change, +20 min fabric change); the 'Beyond 24 hrs' day check; auto-sequence; reorder; gap and clear_actual; line balance totals carried from days before the start date, 'Steam backlog', printer utilisation and steamer load; reprints chargeable; team, party, capacity and dashboard reports; speed-based machine capacity, including recompute when settings change; renaming a team renames its customers; the public buyer link status from linked lots (received, scheduled, in_production, completed); lot delete removing its designs; 403 for non-admins. The one failure is a real bug: PATCH /api/pp/lots accepts non-numeric meters_dispatched, after which GET /api/pp/lots returns 500 for everyone. Iteration 13-15 suites: 41/41 pass after updating 2 assertions that no longer matched intended changes (sample Kornit machines removed; a machine with zero capacity now returns 400 instead of 422). All frontend flows passed: mode toggle and all 20 tabs, lot dialog, inline PT/files/approval toggles (READY and status update), lot sheet design paste and printed metres, Print groups Plan and ticket buttons, daily plan (date nav, add run, actual and gap, reason, remarks, reorder, clear actual, delete), job ticket printed metres, line balance cells, reprint form, settings save, machine dialog speed/ends/share/role, customer team select and Team column, enquiry search in the lot dialog. No page errors.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "PATCH /api/pp/lots/{id}", "issue": "Field types are not checked. Sending {\"meters_dispatched\": \"abc\"} returns 200 and saves the string. After that, GET /api/pp/lots (and groups, dashboard, parties and other endpoints that build lot views) fails with 500: TypeError: '>=' not supported between 'str' and 'float' in lot_view. The same applies to files_ok, sample_approved and priority, which accept any value. Fix: use a Pydantic LotPatch model (pt_done Literal, files_ok/sample_approved bool, meters_dispatched float ge=0, priority Literal['Normal','High']) with model_dump(exclude_unset=True).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PUT /api/pp/settings", "issue": "Team renames are applied one after another with update_many. If the two team names are swapped (Kiran<->Mahesh) in one save, every customer ends up in one team. Also, a non-numeric team share causes a 500 (float() on a raw Dict). Teams should be a typed model {name: str, share: float}."},
+      {"endpoint": "POST/PUT /api/customers", "issue": "team is a free string and is not checked against the two configured team names."},
+      {"endpoint": "PUT /api/customers/{id}", "issue": "Renaming a customer does not update pp_lots.party. The team lookup matches by party name, so existing lots lose their team."},
+      {"endpoint": "/api/pp/reprints", "issue": "No PUT/update endpoint (only GET/POST/DELETE), although the brief describes reprints as CRUD."},
+      {"endpoint": "GET /api/pp/line-balance", "issue": "Waiting-to-steam/wash/stenter can go negative when more is steamed than printed (seen as -300 in the UI). There is no check or flag for this."},
+      {"endpoint": "PUT /api/pp/lots/{id}", "issue": "Unlike POST, it does not check inward_date or delivery_date. A bad date saved through PUT later makes GET /lots return 400 for every lot, because _d is applied to all lots."},
+      {"endpoint": "GET /api/pp/teams?month=, reprints?month=", "issue": "month_sums puts the month into $regex without re.escape (reprints escapes it). Low risk."},
+      {"endpoint": "auth / CORS", "issue": "The login response has access-control-allow-origin: * together with allow-credentials: true. This may come from the ingress, but the playbook asks for explicit origins."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "PrintPlanTab upd() error toast", "issue": "Uses detail?.[0]?.msg only. String details (e.g. 404 'Run not found', 400) show as a generic 'Failed'.", "affected_selectors": ["run-planned-*", "run-actual-*"]},
+      {"flow": "LotSheet printed input", "issue": "The input uses defaultValue with no key tied to printed_meters. If metres are added from the Job ticket while the sheet is open, it keeps showing the old value.", "affected_selectors": ["lot-design-printed-*"]}
+    ],
+    "design_issues": [
+      {"screen": "Lot sheet", "issues": ["The success toast ('2 design(s) added') covers the Edit/Delete buttons at the top right of the sheet for a few seconds."]},
+      {"screen": "Machine dialog", "issues": ["When a speed is entered, the Daily capacity field becomes disabled and empty. It should show the computed capacity (speed*60*hours*eff*ends) as a preview."]},
+      {"screen": "Lot dialog / Daily plan / Line balance / Reprints", "issues": ["These use the browser's native date picker (input type=date/month/time), not the shadcn Calendar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration16_print_plan.py", "/app/backend/tests/test_iteration13_ppt_planner.py", "/app/backend/tests/test_iteration14_holidays_templates_util.py", "/app/backend/tests/test_iteration15_production_log_pva.py", "/app/test_reports/pytest/pytest_iter16.xml"],
+  "action_items": [
+    "HIGH: Add a Pydantic model to PATCH /api/pp/lots/{id} so bad types are rejected with 422. Today one bad request breaks /pp/lots, /pp/groups and /pp/dashboard for all users.",
+    "Check dates in PUT /api/pp/lots/{id} the same way POST does.",
+    "Make settings team renames safe when names are swapped (e.g. rename to temporary names first, or map by index) and type the teams list.",
+    "Optional: check customer team against the settings teams; update lots' party when a customer is renamed; add PUT /pp/reprints; show the computed capacity in the machine dialog; handle string error details in the PrintPlanTab toast."
+  ],
+  "critical_code_review_comments": [
+    "print_plan.py is 737 lines, over the 700-line guideline. Consider splitting it into lots/designs, plan/runs and reports modules.",
+    "lot_view and design_view match teams by party name string. The lot has no customer id, so it is fragile to renames.",
+    "auto-sequence sorts parties alphabetically inside each fabric cluster, not in their original order. This is acceptable, but users may not expect it.",
+    "delete_lot leaves runs and reprints that point to the deleted lot (the runs keep only group_key text). This is acceptable but worth noting.",
+    "Every GET loads all lots and designs (to_list 5000/30000). This is fine at the current size but will slow down as data grows."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration16_print_plan.py (new)", "/app/backend/tests/test_iteration13_ppt_planner.py (Kornit assert -> printer; zero-capacity expects 400|422)", "/app/backend/tests/test_iteration14_holidays_templates_util.py (user id read from '_id' so teardown actually deletes the test user)"],
+  "success_rate": {"backend": "97% (34/35 new + 41/41 legacy)", "frontend": "100% of tested flows"},
+  "test_credentials": "admin@example.com / admin123 (from /app/memory/test_credentials.md). bcrypt $2b$ hash confirmed; httpOnly Secure cookies set on login.",
+  "seed_data_creation": "None kept. All TEST_ lots, designs, runs, reprints, customers, machines, enquiries, users and line entries (2031 dates) were deleted by id. Settings were restored to their defaults and the 9 seeded machines are unchanged. L-0001, its designs and run are untouched. Leftover from earlier runs: 6 users test_ppt14_*@example.com, left by the iteration 14 teardown bug (now fixed). They were not deleted because I could not match them to ids I created.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest /app/backend/tests/test_iteration16_print_plan.py with -p no:randomly; tests in a class depend on order. It uses unique TEST_ party names, run dates in 2031-03 and cleans up by id. Its line balance test removes pp_line docs for its 2031 dates via pymongo. The printer is 'Single-pass printer' at 20000 m/day: 1000 m/h at 20 h, fresh 19400/day. test_patch_bad_type is expected to fail until PATCH validation is added.",
+  "rca of the issue": "PATCH /api/pp/lots/{id} reads request.json() and copies whitelisted keys without checking types (print_plan.py lines 292-304). lot_view then compares lot.get('meters_dispatched') >= lot['meters_received'] (line 169), which raises TypeError for a string, and the server returns 500. Steps to reproduce: PATCH {\"meters_dispatched\":\"abc\"} on any lot, then GET /api/pp/lots. Fix: a Pydantic model with exclude_unset."
+}

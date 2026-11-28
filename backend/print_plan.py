@@ -22,6 +22,19 @@ def speed_capacity(settings, speed, ends):
     return round(speed * 60 * settings["running_hours"] * settings["efficiency"] * max(ends or 1, 1))
 
 
+class TeamIn(BaseModel):
+    name: str
+    share: float = Field(ge=0, le=1)
+
+
+class LotPatch(BaseModel):
+    pt_done: Optional[Literal["N", "Y", "Online"]] = None
+    files_ok: Optional[bool] = None
+    sample_approved: Optional[bool] = None
+    meters_dispatched: Optional[float] = Field(default=None, ge=0)
+    priority: Optional[Literal["Normal", "High"]] = None
+
+
 class SettingsIn(BaseModel):
     running_hours: float = Field(gt=0, le=24)
     efficiency: float = Field(gt=0, le=1)
@@ -33,7 +46,7 @@ class SettingsIn(BaseModel):
     day_start: str = Field(pattern=r"^\d{2}:\d{2}$")
     fabric_change_min: float = Field(ge=0)
     party_change_min: float = Field(ge=0)
-    teams: List[Dict] = Field(min_length=2, max_length=2)
+    teams: List[TeamIn] = Field(min_length=2, max_length=2)
 
 
 class LotIn(BaseModel):
@@ -230,13 +243,16 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def put_settings(body: SettingsIn, request: Request):
         await require_admin(request)
         data = body.model_dump()
-        data["teams"] = [{"name": str(t.get("name", "")).strip() or f"Team {i + 1}", "share": float(t.get("share", 0.5))}
-                         for i, t in enumerate(body.teams)]
+        data["teams"] = [{"name": t.name.strip() or f"Team {i + 1}", "share": t.share} for i, t in enumerate(body.teams)]
+        if data["teams"][0]["name"] == data["teams"][1]["name"]:
+            raise HTTPException(status_code=400, detail="Team names must be different")
         old = await settings()
         await db.pp_settings.update_one({"_id": "main"}, {"$set": data}, upsert=True)
-        for o, n in zip(old["teams"], data["teams"]):
-            if o["name"] != n["name"]:
-                await db.customers.update_many({"team": o["name"]}, {"$set": {"team": n["name"]}})
+        renames = [(o["name"], n["name"]) for o, n in zip(old["teams"], data["teams"]) if o["name"] != n["name"]]
+        for i, (o, _) in enumerate(renames):
+            await db.customers.update_many({"team": o}, {"$set": {"team": f"__tmp_team_{i}"}})
+        for i, (_, n) in enumerate(renames):
+            await db.customers.update_many({"team": f"__tmp_team_{i}"}, {"$set": {"team": n}})
         async for m in db.ppt_machines.find({"speed_m_min": {"$gt": 0}}, {"_id": 0}):
             await db.ppt_machines.update_one({"id": m["id"]}, {"$set": {"daily_capacity": speed_capacity(data, m["speed_m_min"], m.get("ends", 1))}})
         return await settings()
@@ -283,6 +299,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.put("/lots/{lot_id}")
     async def update_lot(lot_id: str, body: LotIn, request: Request):
         await get_current_user(request)
+        _d(body.inward_date)
+        if body.delivery_date:
+            _d(body.delivery_date)
         data = {**body.model_dump(), **(await _enquiry_bits(body.enquiry_id))}
         res = await db.pp_lots.update_one({"id": lot_id}, {"$set": data})
         if not res.matched_count:
@@ -290,12 +309,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return await db.pp_lots.find_one({"id": lot_id}, {"_id": 0})
 
     @router.patch("/lots/{lot_id}")
-    async def patch_lot(lot_id: str, request: Request):
+    async def patch_lot(lot_id: str, body: LotPatch, request: Request):
         await get_current_user(request)
-        body = await request.json()
-        allowed = {k: v for k, v in body.items() if k in ("pt_done", "files_ok", "sample_approved", "meters_dispatched", "priority")}
-        if "pt_done" in allowed and allowed["pt_done"] not in ("N", "Y", "Online"):
-            raise HTTPException(status_code=400, detail="Invalid PT value")
+        allowed = body.model_dump(exclude_none=True)
         if not allowed:
             raise HTTPException(status_code=400, detail="Nothing to update")
         res = await db.pp_lots.update_one({"id": lot_id}, {"$set": allowed})
@@ -580,6 +596,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             flags = []
             if ws > s["steam_wip_alert"]:
                 flags.append("Steam backlog")
+            if min(ws, ww, wt) < 0:
+                flags.append("Check entries – more out than in")
             if cap["printer"] and p and p / cap["printer"] < 0.8:
                 flags.append("Printer under-used")
             rows.append({"date": day, "pretreated": e.get("pretreated"), "printed": p, "steamed": e.get("steamed"),
@@ -618,6 +636,16 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         doc.pop("_id", None)
         return doc
 
+    @router.put("/reprints/{rid}")
+    async def update_reprint(rid: str, body: ReprintIn, request: Request):
+        await get_current_user(request)
+        lot = await _lot(body.lot_id)
+        res = await db.pp_reprints.update_one({"id": rid}, {"$set": {**body.model_dump(), "date": _d(body.date).isoformat(),
+                                                                     "lot_no": lot["lot_no"], "party": lot["party"]}})
+        if not res.matched_count:
+            raise HTTPException(status_code=404, detail="Reprint not found")
+        return await db.pp_reprints.find_one({"id": rid}, {"_id": 0})
+
     @router.delete("/reprints/{rid}")
     async def delete_reprint(rid: str, request: Request):
         await get_current_user(request)
@@ -626,6 +654,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     # ---------- reports ----------
     async def month_sums(month):
+        month = re.escape(month)
         printed: Dict[str, float] = {}
         async for r in db.pp_runs.find({"date": {"$regex": f"^{month}"}, "actual_meters": {"$ne": None}}, {"_id": 0}):
             printed[r["party"]] = printed.get(r["party"], 0) + r["actual_meters"]

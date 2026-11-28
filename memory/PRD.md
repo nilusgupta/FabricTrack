@@ -239,3 +239,13 @@
   no branding. Auth: GET/POST/DELETE /api/share-links/enquiry/{id} (POST regenerates & disables old). Public: GET /api/public/progress/{token}
   -> {reference, status: received|scheduled|in_production|completed|closed, expected_date, updated_at, link_expires_at}; 404 invalid/off, 410 expired.
   Frontend: "Share progress" button on enquiry header (planner/ShareProgressButton.js); public page /track/:token (TrackProgressPage.js, no login).
+- 2026-11: PPT Planner rebuilt around user's "Digital Print Planning" Excel (backend/print_plan.py, /api/pp/*; frontend planner/print/*).
+  PlannerPage has mode toggle: Print planning (Dashboard, Lot register, Design register, Print groups, Daily print plan,
+  Job ticket, Line balance, Capacity, Teams, Party pending, Reprints, Settings) and Machine planning (previous job/stage planner).
+  Lots: ready = PT(Y/Online)+files+approval; designs bulk paste; groups key Party|Quality|Width|PT, suggested order earliest
+  delivery -0.5d for High; daily printer runs with changeovers (fabric 20 / party 5 min), start/end from 08:00, 24h check,
+  actual/gap/reason; job ticket adds printed m to designs; line balance cumulative WIP; capacity uses machine role/share/speed/ends
+  (speed capacity = speed*60*hours*eff*ends); teams = 2 renameable names in settings, set per customer (validated);
+  customer rename cascades to lots/runs/reprints. Buyer link uses linked lots when no PPT jobs.
+  Seed script backend/scripts/seed_print_line.py (DELETES ppt jobs/machines/templates/holidays, loads 9 workbook stages).
+  Tested iteration_16 (76/76 backend incl. regression, frontend all flows).

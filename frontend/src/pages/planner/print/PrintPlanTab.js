@@ -23,7 +23,7 @@ export default function PrintPlanTab({ refreshKey, onChanged, openTicket }) {
   }, [day]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
-  const upd = async (r, data) => { try { await api.put(`/pp/runs/${r.id}`, data); load(); onChanged(); } catch (e) { toast.error(e.response?.data?.detail?.[0]?.msg || 'Failed'); } };
+  const upd = async (r, data) => { try { await api.put(`/pp/runs/${r.id}`, data); load(); onChanged(); } catch (e) { const dt = e.response?.data?.detail; toast.error((Array.isArray(dt) ? dt[0]?.msg : dt) || 'Failed'); } };
   const move = async (i, dir) => {
     const ids = d.runs.map(r => r.id); [ids[i], ids[i + dir]] = [ids[i + dir], ids[i]];
     await api.post('/pp/runs/reorder', { date: day, ids }); load();

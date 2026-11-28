@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
@@ -14,6 +14,9 @@ const ROLES = [['', 'Other'], ['pretreat', 'Pretreatment'], ['printer', 'Printer
 
 export default function MachinesTab({ machines, isAdmin, onChanged }) {
   const [form, setForm] = useState(null);
+  const [pp, setPp] = useState({ running_hours: 20, efficiency: 0.85 });
+  useEffect(() => { api.get('/pp/settings').then(r => setPp(r.data)).catch(() => {}); }, []);
+  const speedCap = (f) => Math.round(Number(f.speed_m_min) * 60 * pp.running_hours * pp.efficiency * Math.max(Number(f.ends) || 1, 1));
   const [editId, setEditId] = useState(null);
 
   const openNew = () => { setEditId(null); setForm({ ...EMPTY, order: machines.length }); };
@@ -71,7 +74,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
               <div className="grid grid-cols-3 gap-2">
                 <div><Label>Speed (m/min)</Label><Input type="number" min="0" value={form.speed_m_min} onChange={e => setForm({ ...form, speed_m_min: e.target.value })} data-testid="machine-speed-input" /></div>
                 <div><Label>Ends</Label><Input type="number" min="1" value={form.ends} onChange={e => setForm({ ...form, ends: e.target.value })} data-testid="machine-ends-input" /></div>
-                <div><Label>Daily capacity (m)</Label><Input required={!(Number(form.speed_m_min) > 0)} disabled={Number(form.speed_m_min) > 0} type="number" min="1" value={form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
+                <div><Label>Daily capacity (m)</Label><Input required={!(Number(form.speed_m_min) > 0)} disabled={Number(form.speed_m_min) > 0} type="number" min="1" value={Number(form.speed_m_min) > 0 ? speedCap(form) : form.daily_capacity} onChange={e => setForm({ ...form, daily_capacity: e.target.value })} data-testid="machine-capacity-input" /></div>
               </div>
               <p className="text-[11px] text-zinc-500 -mt-1">With a speed, capacity = speed × 60 × running hours × efficiency × ends (from Print planning → Settings).</p>
               <div className="grid grid-cols-2 gap-2">
