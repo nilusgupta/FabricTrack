@@ -266,3 +266,4 @@
 - 2026-11: Line jobs from Design register: '+ Line job' per design (prefilled, design_id link, 1 job per design, unique index, 409), 'Pending · no line job' filter (GET /pp/designs?for_line=true), Line job column; New line job dialog has design-register picker. Deleting design/lot unlinks jobs. PPT Setup menu + page admin-only. Tested iteration_19 (106/106).
 - 2026-11: Design register asks Enquiry # per design (Add designs dialog prefilled from lot's enquiry; inline edit + open link in register; validated, 400 if not found). Line job from design carries enquiry_id.
 - 2026-11: Enquiry page Designs card (GET /pp/designs?enquiry_id=): lot, design, order/printed/balance m, status, line job + totals; 'Add designs' asks lot number with enquiry # locked.
+- 2026-11: Enquiry Designs card: '+ Line job' per design (prefilled JobFormDialog), refreshes print progress.

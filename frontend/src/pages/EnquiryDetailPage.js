@@ -340,7 +340,7 @@ export default function EnquiryDetailPage() {
       </div>
 
       <PrintProgressCard jobs={pptJobs} lots={pptLots} />
-      <EnquiryDesignsCard enquiry={enquiry} />
+      <EnquiryDesignsCard enquiry={enquiry} onChanged={reloadPptJobs} />
 
       {/* Image */}
       <Card className="bg-white border-zinc-200 rounded-sm">
