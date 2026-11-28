@@ -235,3 +235,7 @@
   no future dates; DELETE /api/ppt/jobs/{id}/ops/{op}/log/{entry_id}) replaces single "actual m" field in OpDialog.
   Plan vs actual tab (/api/ppt/plan-vs-actual): per machine per week planned vs logged actual, achievement %, totals,
   focusable planned/actual/achieved% chart. Tested iteration_15 (41/41 backend incl. regression).
+- 2026-11: Buyer progress links (backend/share_links.py). User choices: show only expected date + overall status, 30-day expiry,
+  no branding. Auth: GET/POST/DELETE /api/share-links/enquiry/{id} (POST regenerates & disables old). Public: GET /api/public/progress/{token}
+  -> {reference, status: received|scheduled|in_production|completed|closed, expected_date, updated_at, link_expires_at}; 404 invalid/off, 410 expired.
+  Frontend: "Share progress" button on enquiry header (planner/ShareProgressButton.js); public page /track/:token (TrackProgressPage.js, no login).

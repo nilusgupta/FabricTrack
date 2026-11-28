@@ -2038,6 +2038,9 @@ app.include_router(build_prefs_router(db, get_current_user))
 from ppt import build_router as build_ppt_router  # noqa: E402
 app.include_router(build_ppt_router(db, get_current_user, require_admin))
 
+from share_links import build_router as build_share_router  # noqa: E402
+app.include_router(build_share_router(db, get_current_user))
+
 # CORS
 app.add_middleware(
     CORSMiddleware,
