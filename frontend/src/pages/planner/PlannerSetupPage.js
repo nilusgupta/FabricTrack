@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
@@ -20,6 +20,7 @@ export default function PlannerSetupPage() {
   const loadHolidays = useCallback(async () => { setHolidays((await api.get('/ppt/holidays')).data); }, []);
   useEffect(() => { loadMachines(); loadHolidays(); }, [loadMachines, loadHolidays]);
 
+  if (user && !isAdmin) return <Navigate to="/planner" replace />;
   return (
     <div className="space-y-5" data-testid="planner-setup-page">
       <div>

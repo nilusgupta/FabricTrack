@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 
 const blank = (machines) => ({
   design_no: '', customer_name: '', fabric_type: '', colourways: '', metres: '', start_date: todayISO(), due_date: '',
-  priority: 'normal', remarks: '', enquiry_id: '', route: defaultRoute(machines),
+  priority: 'normal', remarks: '', enquiry_id: '', design_id: '', route: defaultRoute(machines),
 });
 
 // First active machine of each process, in machine order.
@@ -42,6 +42,38 @@ export const EnquiryLink = ({ onPick }) => {
             <button key={e.id} type="button" onClick={() => { onPick(e); setQ(`#${e.enquiry_number}`); setHits([]); }} data-testid={`job-enquiry-hit-${e.id}`}
               className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-50">#{e.enquiry_number} · {e.customer_name} · {e.fabric_type} {e.style_no ? `· ${e.style_no}` : ''}</button>
           ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const designPrefill = (d) => ({
+  design_id: d.id, design_no: d.design_no, customer_name: d.party || '', fabric_type: d.quality || '', colourways: d.colourway || '',
+  metres: d.balance || d.order_meters || '', due_date: d.delivery_date || '', priority: d.priority === 'High' ? 'high' : 'normal',
+  remarks: `Lot ${d.lot_no}`, design_label: `Lot ${d.lot_no} · ${d.design_no}${d.colourway ? ` · ${d.colourway}` : ''}`,
+});
+
+const DesignPick = ({ onPick }) => {
+  const [q, setQ] = useState('');
+  const [hits, setHits] = useState([]);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!show) return undefined;
+    const t = setTimeout(() => api.get('/pp/designs', { params: { for_line: true, search: q || undefined } }).then(r => setHits(r.data.slice(0, 30))), 250);
+    return () => clearTimeout(t);
+  }, [q, show]);
+  return (
+    <div className="relative">
+      <Input placeholder="Pick from design register (pending, no line job)…" value={q} onFocus={() => setShow(true)} onBlur={() => setTimeout(() => setShow(false), 200)}
+        onChange={e => setQ(e.target.value)} data-testid="job-design-register-search" />
+      {show && (
+        <div className="absolute z-50 mt-1 w-full bg-white border border-zinc-200 rounded-sm shadow-lg max-h-56 overflow-auto" data-testid="job-design-register-list">
+          {hits.map(d => (
+            <button key={d.id} type="button" onMouseDown={() => { onPick(d); setQ(''); setShow(false); }} data-testid={`job-design-hit-${d.id}`}
+              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-50"><b className="font-mono">{d.lot_no}</b> · {d.design_no}{d.colourway ? ` · ${d.colourway}` : ''} · {d.party} · {Math.round(d.balance)} m · {d.status}</button>
+          ))}
+          {!hits.length && <div className="px-3 py-2 text-xs text-zinc-400">No pending designs without a line job.</div>}
         </div>
       )}
     </div>
@@ -93,7 +125,7 @@ export const JobFormDialog = ({ open, machines, templates = [], prefill = null, 
     if (!form.route.length) return;
     setBusy(true);
     try {
-      const res = await api.post('/ppt/jobs', { ...form, metres: Number(form.metres) });
+      const res = await api.post('/ppt/jobs', { ...form, design_label: undefined, metres: Number(form.metres) });
       toast.success(`${res.data.job_no} planned — finishes ${fmtDay(res.data.projected_end)}`);
       onSaved(res.data); onClose();
     } catch (err) { toast.error(err.response?.data?.detail?.[0]?.msg || err.response?.data?.detail || 'Failed to create'); }
@@ -103,12 +135,20 @@ export const JobFormDialog = ({ open, machines, templates = [], prefill = null, 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
       <DialogContent className="max-w-2xl rounded-sm max-h-[90vh] overflow-y-auto" data-testid="job-form-dialog">
-        <DialogHeader><DialogTitle>{prefill?.enquiry_id ? 'Send to print plan' : 'New line job'}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{prefill?.enquiry_id ? 'Send to print plan' : form.design_id ? 'Line job from design' : 'New line job'}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="grid md:grid-cols-2 gap-5">
           <div className="space-y-3">
-            {prefill?.enquiry_id ? (
+            {form.design_id ? (
+              <div className="flex items-center justify-between text-xs border border-emerald-200 bg-emerald-50 rounded-sm px-3 py-2" data-testid="job-linked-design">
+                <span>From design register: <b>{form.design_label}</b></span>
+                {!prefill?.design_id && <button type="button" className="underline text-zinc-600" onClick={() => setForm(f => ({ ...blank(machines), route: f.route }))} data-testid="job-design-clear">Change</button>}
+              </div>
+            ) : prefill?.enquiry_id ? (
               <div className="text-xs border border-zinc-200 bg-zinc-50 rounded-sm px-3 py-2" data-testid="job-linked-enquiry">Linked to enquiry <b>#{prefill.enquiry_number}</b></div>
-            ) : <EnquiryLink onPick={pickEnquiry} />}
+            ) : (<>
+              <DesignPick onPick={(d) => setForm(f => ({ ...f, ...designPrefill(d) }))} />
+              <EnquiryLink onPick={pickEnquiry} />
+            </>)}
             <div><Label>Design no *</Label><Input required value={form.design_no} onChange={set('design_no')} data-testid="job-design-input" /></div>
             <div className="grid grid-cols-2 gap-2">
               <div><Label>Customer</Label><Input value={form.customer_name} onChange={set('customer_name')} data-testid="job-customer-input" /></div>

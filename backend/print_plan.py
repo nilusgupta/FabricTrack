@@ -336,9 +336,16 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
 
     # ---------- designs ----------
     @router.get("/designs")
-    async def list_designs(request: Request, lot_id: Optional[str] = None, status: Optional[str] = None, search: Optional[str] = None):
+    async def list_designs(request: Request, lot_id: Optional[str] = None, status: Optional[str] = None, search: Optional[str] = None,
+                           for_line: bool = False):
         await get_current_user(request)
         views = await design_views()
+        jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "job_no": 1, "design_id": 1}).to_list(30000)}
+        for v in views:
+            j = jobs.get(v["id"])
+            v["line_job_id"], v["line_job_no"] = (j["id"], j["job_no"]) if j else ("", "")
+        if for_line:
+            views = [v for v in views if v["status"] != "Printed" and not v["line_job_id"]]
         if lot_id:
             views = [v for v in views if v["lot_id"] == lot_id]
         if status:

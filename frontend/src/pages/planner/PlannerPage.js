@@ -57,7 +57,7 @@ export default function PlannerPage() {
         </div>
         <TabsContent value="dashboard"><PrintDashboard refreshKey={refreshKey} goTo={goTo} /></TabsContent>
         <TabsContent value="lots"><LotsTab isAdmin={isAdmin} teams={teams} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="designs"><DesignsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
+        <TabsContent value="designs"><DesignsTab machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="groups"><GroupsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="plan"><PrintPlanTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="line"><LineBalanceTab refreshKey={refreshKey} /></TabsContent>

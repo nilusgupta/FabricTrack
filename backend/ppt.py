@@ -41,6 +41,7 @@ class JobIn(BaseModel):
     priority: Literal["normal", "high"] = "normal"
     remarks: str = ""
     enquiry_id: str = ""
+    design_id: str = ""
     route: List[str] = Field(min_length=1)
 
 
@@ -317,6 +318,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         user = await get_current_user(request)
         _d(body.start_date)
         image_path, enquiry_number = "", ""
+        if body.design_id:
+            if not await db.pp_designs.find_one({"id": body.design_id}, {"_id": 1}):
+                raise HTTPException(status_code=404, detail="Design not found")
+            if await db.ppt_jobs.find_one({"design_id": body.design_id}, {"_id": 1}):
+                raise HTTPException(status_code=409, detail="This design already has a line job")
         if body.enquiry_id:
             enq = await db.enquiries.find_one({"id": body.enquiry_id}, {"_id": 0, "image_path": 1, "enquiry_number": 1})
             if enq:
