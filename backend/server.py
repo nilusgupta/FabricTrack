@@ -2065,7 +2065,7 @@ from share_links import build_router as build_share_router  # noqa: E402
 app.include_router(build_share_router(db, get_current_user))
 
 from print_plan import build_router as build_print_plan_router  # noqa: E402
-print_plan_router = build_print_plan_router(db, get_current_user, require_admin, ppt_router.sync_run)
+print_plan_router = build_print_plan_router(db, get_current_user, require_admin, ppt_router.sync_run, ppt_router)
 app.include_router(print_plan_router)
 app.add_event_handler("startup", print_plan_router.sync_all)
 

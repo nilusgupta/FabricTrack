@@ -316,7 +316,19 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.post("/jobs")
     async def create_job(body: JobIn, request: Request):
-        user = await get_current_user(request)
+        return await make_job(body, await get_current_user(request))
+
+    async def default_route():
+        # First active machine of each process, in machine order.
+        seen, route = set(), []
+        for m in await _machines(active_only=True):
+            key = (m.get("process") or "").strip().lower() or m["id"]
+            if key not in seen:
+                seen.add(key)
+                route.append(m["id"])
+        return route
+
+    async def make_job(body: JobIn, user):
         _d(body.start_date)
         image_path, enquiry_number = "", ""
         if body.design_id:
@@ -753,4 +765,6 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await db.ppt_jobs.replace_one({"id": jid}, job, upsert=True)
 
     router.sync_run = sync_run
+    router.make_job = make_job
+    router.default_route = default_route
     return router

@@ -36,7 +36,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
     setBusy(true);
     try {
       const r = await api.post(`/pp/po-okay/${enquiry.id}`, { ...f, po_meters: Number(f.po_meters) });
-      toast.success(`PO okay – design ${r.data.design.design_no} moved to lot ${r.data.lot_no}; enquiry closed`);
+      toast.success(`PO okay – design ${r.data.design.design_no} moved to lot ${r.data.lot_no}; enquiry closed`, { description: r.data.job_no ? `Line job ${r.data.job_no} planned – ETA ${r.data.eta_date}` : 'No line stages set up – add the line job later.' });
       setOpen(false); onDone();
     } catch (err) { toast.error(err.response?.data?.detail?.[0]?.msg || err.response?.data?.detail || 'Failed'); }
     finally { setBusy(false); }
@@ -66,7 +66,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
               {!lots.length && <p className="text-[11px] text-amber-700 mt-1">No open lots. Add the lot in the Lot register first.</p>}
               {lot && <p className="text-[11px] text-zinc-500 mt-1" data-testid="po-lot-info">{lot.party} · {lot.quality} · {lot.width}in · balance {n0(lot.balance)} m</p>}
             </div>
-            <p className="text-[11px] text-zinc-500">The design goes into the Design register under this lot, linked to enquiry #{enquiry.enquiry_number}, and the enquiry is closed.</p>
+            <p className="text-[11px] text-zinc-500">The design goes into the Design register under this lot, linked to enquiry #{enquiry.enquiry_number}; a line job is auto-planned on the line stages and the enquiry is closed.</p>
             <Button type="submit" disabled={busy} className="w-full rounded-sm" data-testid="po-okay-submit">{busy ? 'Saving…' : 'PO okay & close enquiry'}</Button>
           </form>
         </DialogContent>

@@ -269,3 +269,4 @@
 - 2026-11: Enquiry Designs card: '+ Line job' per design (prefilled JobFormDialog), refreshes print progress.
 - 2026-11: Lot ETA = latest planned stage end of its designs' line jobs (lead times included); eta_date/eta_unplanned/eta_late on GET /pp/lots; shown in Lot register (ETA col), lot sheet, enquiry print progress. Red if after delivery.
 - 2026-11: 'PO okay' on enquiry (POST /api/pp/po-okay/{id}): asks PO No, PO metres, design no (prefilled from 'Design No' stage or style no), colourway, lot number → creates design in Design register (order m = PO metres, enquiry linked), saves PO on enquiry, closes enquiry + history entry.
+- 2026-11: PO okay auto-creates the line job (default route: first active stage per process, start today, due = lot delivery, priority from lot) → lot ETA immediate; toast shows job no + ETA.

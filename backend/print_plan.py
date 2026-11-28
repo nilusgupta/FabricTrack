@@ -163,7 +163,7 @@ def lot_ready(lot):
     return lot.get("pt_done") in ("Y", "Online") and lot.get("files_ok") and lot.get("sample_approved")
 
 
-def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
+def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None) -> APIRouter:
     router = APIRouter(prefix="/api/pp")
 
     async def settings():
@@ -442,7 +442,17 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             "old_value": "open", "new_value": "closed", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
             "changed_at": now, "notes": f"PO {body.po_no.strip()} okay – design {design['design_no']} moved to design register (lot {lot['lot_no']})"})
         design.pop("_id", None)
-        return {"design": design, "lot_no": lot["lot_no"], "status": "closed"}
+        job = None
+        route = await ppt_router.default_route() if ppt_router else []
+        if route:
+            from ppt import JobIn
+            job = await ppt_router.make_job(JobIn(
+                design_no=design["design_no"], customer_name=lot["party"], fabric_type=lot["quality"], colourways=design["colourway"],
+                metres=body.po_meters, start_date=date.today().isoformat(), due_date=lot.get("delivery_date", ""),
+                priority="high" if lot.get("priority") == "High" else "normal", remarks=f"Lot {lot['lot_no']} · PO {design['po_no']}",
+                enquiry_id=enquiry_id, design_id=design["id"], route=route), user)
+        return {"design": design, "lot_no": lot["lot_no"], "status": "closed",
+                "job_no": job["job_no"] if job else "", "eta_date": job["projected_end"] if job else ""}
 
     @router.post("/designs/bulk")
     async def bulk_designs(body: BulkDesigns, request: Request):

@@ -321,7 +321,7 @@ export default function EnquiryDetailPage() {
           <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type}{enquiry.po_no ? ` · PO ${enquiry.po_no}${enquiry.po_meters ? ` (${enquiry.po_meters} m)` : ''}` : ''} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <PoOkayButton enquiry={enquiry} stages={stages} onDone={() => { fetchData(); setDesignsKey(k => k + 1); }} />
+          <PoOkayButton enquiry={enquiry} stages={stages} onDone={() => { fetchData(); setDesignsKey(k => k + 1); reloadPptJobs(); }} />
           <SendToPlanButton enquiry={enquiry} jobs={pptJobs} lots={pptLots} onSaved={reloadPptJobs} />
           <ShareProgressButton enquiryId={enquiry.id} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
