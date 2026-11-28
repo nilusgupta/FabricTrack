@@ -28,7 +28,7 @@ export const ImportCustomersButton = ({ onDone }) => {
       <Dialog open={open} onOpenChange={o => !o && close()}>
         <DialogContent className="max-w-lg rounded-sm max-h-[90vh] overflow-y-auto" data-testid="import-customers-dialog">
           <DialogHeader><DialogTitle>Import customers from Excel</DialogTitle></DialogHeader>
-          <p className="text-sm text-zinc-500">First sheet needs a column named <b>Customer</b>, <b>Party</b> or <b>Name</b>. An optional <b>Team</b> column sets the order team. Existing names are skipped.</p>
+          <p className="text-sm text-zinc-500">The workbook needs a column named <b>Customer</b>, <b>Party</b> or <b>Name</b>. An optional <b>Team</b> column sets the order team. Existing names are skipped.</p>
           <label className="flex items-center gap-3 border-2 border-dashed border-zinc-300 rounded-sm px-4 py-4 cursor-pointer hover:border-zinc-500">
             <Upload className="w-5 h-5 text-zinc-500" /><span className="text-sm">{file ? file.name : 'Choose .xlsx file'}</span>
             <input type="file" accept=".xlsx,.xlsm" className="hidden" onChange={e => { setFile(e.target.files?.[0] || null); setRes(null); }} data-testid="import-customers-file" />

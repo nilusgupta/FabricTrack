@@ -351,7 +351,7 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
     async def _lot(lot_id):
         lot = await db.pp_lots.find_one({"id": lot_id}, {"_id": 0})
         if not lot:
-            raise HTTPException(status_code=400, detail="Lot not found")
+            raise HTTPException(status_code=404, detail="Lot not found")
         return lot
 
     @router.post("/designs")

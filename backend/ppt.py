@@ -431,6 +431,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             ready = prev_end + _lead({m["id"]: m for m in await _machines()}, job["ops"][idx - 1])
             if _d(body.date) < ready:
                 raise HTTPException(status_code=400, detail=f"Previous stage hands over on {ready.isoformat()}; pick that date or later")
+        nxt = job["ops"][idx + 1] if idx + 1 < len(job["ops"]) else None
+        if not body.cascade and nxt and nxt.get("planned") and _d(body.date) > _d(min(p["date"] for p in nxt["planned"])):
+            raise HTTPException(status_code=400, detail="Next stage starts earlier; move with re-plan of later stages")
         if body.cascade:
             await _schedule(job, idx, _d(body.date), body.machine_id)
         else:

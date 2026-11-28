@@ -234,7 +234,7 @@ class TestDesigns:
             {"design_no": "D1", "colourway": "Red", "order_meters": 1000}, {"design_no": "D2", "order_meters": "2500"}, {"design_no": " "}]})
         assert r.status_code == 200 and r.json()["added"] == 2
         assert admin.post(f"{API}/designs/bulk", json={"lot_id": lid, "rows": [{"design_no": "X", "order_meters": "abc"}]}).status_code == 400
-        assert admin.post(f"{API}/designs/bulk", json={"lot_id": "nope", "rows": [{"design_no": "X"}]}).status_code == 400
+        assert admin.post(f"{API}/designs/bulk", json={"lot_id": "nope", "rows": [{"design_no": "X"}]}).status_code == 404
         r = admin.post(f"{API}/designs", json={"lot_id": st["C"]["id"], "design_no": "C1", "order_meters": 500})
         assert r.status_code == 200
         ds = admin.get(f"{API}/designs", params={"lot_id": lid}).json()
@@ -398,7 +398,7 @@ class TestReprintsReports:
         r2 = admin.post(f"{API}/reprints", json={"date": DAY, "lot_id": lid, "meters": 50, "responsibility": "Printing"})
         assert r1.status_code == 200 and r2.status_code == 200 and r1.json()["party"] == PARTY
         st["reprints"] += [r1.json()["id"], r2.json()["id"]]
-        assert admin.post(f"{API}/reprints", json={"date": DAY, "lot_id": "nope", "meters": 5}).status_code == 400
+        assert admin.post(f"{API}/reprints", json={"date": DAY, "lot_id": "nope", "meters": 5}).status_code == 404
         rows = admin.get(f"{API}/reprints", params={"month": "2031-03"}).json()
         mine = {r["id"]: r for r in rows if r["id"] in st["reprints"]}
         assert mine[r1.json()["id"]]["chargeable"] is True and mine[r2.json()["id"]]["chargeable"] is False

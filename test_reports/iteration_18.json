@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 18: tested the Design register bulk add from the Lot register, removal of the Job ticket, the slimmed Lot register (ready checks now in the Lot sheet), Customer Excel import, line-stage lead time (scheduler, move validation and reschedule), the New line job flow, run-job guards, sync keeping manual downstream moves (checked through /pp/runs/sync and a real backend restart), and run seq renumbering after delete or date change. New pytest file has 13 tests. All 99 tests pass across iterations 13-18. All UI flows passed in Playwright with no page errors. No critical bugs. A few minor UX and logic notes are listed below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/pp/designs/bulk (and /pp/designs)", "issue": "Unknown lot_id returns 400 'Lot not found' instead of 404 (_lot helper in print_plan.py)."},
+      {"endpoint": "PUT /api/ppt/jobs/{id}/ops/{op}/move cascade=false", "issue": "A non-cascade move can put a stage after its next stage. Example: washer moved to 22 Dec while the stenter stayed on 18 Dec. There is no check against the next stage and no warning."},
+      {"endpoint": "POST /api/pp/import-customers", "issue": "Only needs a logged-in user (get_current_user), not an admin, so any user can bulk-insert customers. Deleting customers needs admin. Check this is intended."},
+      {"endpoint": "GET /api/customers", "issue": "Capped at to_list(1000). After a large Excel import the list is cut off silently."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Line jobs > New line job dialog", "issues": ["Dialog title still says 'New print job' while the button says 'New line job'", "Start and due dates use the browser's native date picker, not the shadcn calendar"]},
+      {"screen": "Line stages tab", "issues": ["The button and dialog title still say 'Add machine' even though the tab is now 'Line stages'", "Clearing the lead-time input saves 0 (same day) instead of the default 1"]},
+      {"screen": "Add designs dialog", "issues": ["Delivery date in add-designs-lot-info shows raw ISO (2026-12-10); the rest of the app shows '10 Dec'", "The row-remove X button has no data-testid", "The lot picker is a native <select>; other pickers use shadcn Select (inconsistent)"]},
+      {"screen": "JobDetailSheet (run job)", "issues": ["The disabled printer stage button looks the same as the active ones (no greyed state); only a tooltip explains it"]},
+      {"screen": "Import customers dialog", "issues": ["The text says 'First sheet needs a column…' but the backend scans every sheet until it finds a header (small wording mismatch)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration18_lead_import_guards.py", "/app/test_reports/pytest/iteration18_all.xml"],
+  "action_items": [
+    "Optional: return 404 for an unknown lot in _lot (print_plan.py)",
+    "Optional: on a non-cascade move, warn or block when the moved stage would end after the next stage starts",
+    "Decide whether /pp/import-customers should be admin-only",
+    "Rename 'New print job' to 'New line job' and 'Add machine' to 'Add line stage'",
+    "Format the delivery date in the AddDesigns lot info with fmtDay",
+    "Raise or remove the 1000 limit on GET /api/customers"
+  ],
+  "critical_code_review_comments": [
+    "ppt.py sync_run: sync_sig = date|planned|actual|route, so changing seq or remarks does not re-plan downstream stages (correct). Old run jobs without sync_sig re-plan once on first sync, which is expected.",
+    "ppt.py _replan for print_run jobs skips op 0 correctly and uses the printer end + lead.",
+    "print_plan.py update_run: when the date changes, the new seq = max+1 on the new day and the old day is renumbered. Verified.",
+    "pp_import.import_customers: the header is detected on the first row that has a name-like cell. If a sheet has both 'Customer' and 'Name' columns, the last one wins.",
+    "AddDesignsDialog: the GET /pp/lots call has no catch or loading state."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration18_lead_import_guards.py", "/app/tests/make_cust_xlsx.py", "/app/tests/cleanup_iter18_ui.py"],
+  "success_rate": {"backend": "100% (99/99 incl. regression 13-18)", "frontend": "100% of tested flows"},
+  "test_credentials": "admin@example.com / admin123 (from /app/memory/test_credentials.md)",
+  "seed_data_creation": "Temporary TEST_ records only (lot L-0088, 2 designs, run 2026-12-15, line job PPT-0076, stage TEST_UI_Stage, customers TEST_UIC_1/2, plus pytest TEST_I18_* data). All deleted by id and leftovers checked: none remain. The backend was restarted once (supervisorctl) to check that a manual move survives the startup sync.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Regression: run tests/test_iteration13..18 with -p no:xdist -o addopts=''. The iteration 18 file builds xlsx with openpyxl and uses a far-future date (2033) for lead-time and run tests. Existing user data (lot L-0061 Rare Rabit, L-0001 ABC Textiles, customers ABC Textiles and Rare Rabit) was not modified.",
+  "rca of the issue": ""
+}

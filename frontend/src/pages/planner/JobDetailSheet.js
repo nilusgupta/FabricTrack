@@ -53,7 +53,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
           <div className="space-y-1.5">
             {job.ops.map(op => (
               <button key={op.id} type="button" disabled={isRun && op.seq === 0} title={isRun && op.seq === 0 ? 'Enter printer actuals in the Daily print plan' : ''} onClick={() => setOpen(opItem(op))} data-testid={`job-op-${op.id}`}
-                className="w-full flex items-center gap-3 border border-zinc-200 rounded-sm px-3 py-2 text-left hover:bg-zinc-50 transition-colors">
+                className="w-full flex items-center gap-3 border border-zinc-200 rounded-sm px-3 py-2 text-left hover:bg-zinc-50 transition-colors disabled:opacity-60 disabled:cursor-not-allowed disabled:bg-zinc-50">
                 <span className="w-5 h-5 grid place-items-center bg-zinc-900 text-white text-[10px] rounded-sm">{op.seq + 1}</span>
                 <div className="flex-1 min-w-0">
                   <div className="font-semibold text-zinc-800 text-xs">{byId[op.machine_id]?.name || 'Machine'}</div>

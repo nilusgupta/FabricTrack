@@ -253,3 +253,12 @@
   Reads Lot Register / Design Register / Party Pending by header names (in memory, no disk writes); preview then confirm;
   skips existing lot numbers, example rows, fully dispatched lots; creates missing customers; sets team from workbook when
   customer has none and name matches settings teams; bumps lot counter with $max. UI: "Import from Excel" on Lot register.
+- 2026-11: Planner merge: single grouped tab bar (Plan / Line / Reports / Setup). Daily print runs sync to line jobs
+  (ppt_jobs id run-<runId>, source print_run): printer fixed on run date, steamer/washer/stenter scheduled by capacity,
+  holidays and lead time; manual downstream moves kept (sync_sig); run guards (no delete/printer edits from line side);
+  seq renumber on run move/delete. Enquiry "Send to print plan" now creates a LOT (LotDialog prefill); lot chips +
+  lot progress on enquiry; old PPT jobs read-only chips. Templates/routes tab removed.
+- 2026-11: Design register "Add designs" dialog (pick lot from Lot register, row entry). Job ticket removed.
+  Lot register: Designs/PT/Files/Approved columns removed; not asked on create (edit dialog + lot sheet "Ready checks").
+  Customers Excel import (POST /api/pp/import-customers). Line stages master (Machines tab renamed) with lead_time_days
+  (next stage earliest = prev end + lead; default 1, 0 = same day). "New line job" re-enabled. Tested iteration_18 (99/99).

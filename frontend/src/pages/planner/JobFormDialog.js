@@ -103,7 +103,7 @@ export const JobFormDialog = ({ open, machines, templates = [], prefill = null, 
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
       <DialogContent className="max-w-2xl rounded-sm max-h-[90vh] overflow-y-auto" data-testid="job-form-dialog">
-        <DialogHeader><DialogTitle>{prefill?.enquiry_id ? 'Send to print plan' : 'New print job'}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{prefill?.enquiry_id ? 'Send to print plan' : 'New line job'}</DialogTitle></DialogHeader>
         <form onSubmit={submit} className="grid md:grid-cols-2 gap-5">
           <div className="space-y-3">
             {prefill?.enquiry_id ? (

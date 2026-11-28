@@ -1349,7 +1349,7 @@ async def update_department_hierarchy(dept_id: str, req: DepartmentHierarchyUpda
 @api_router.get("/customers")
 async def get_customers(request: Request):
     await get_current_user(request)
-    customers = await db.customers.find({}, {"_id": 0}).sort("name", 1).to_list(1000)
+    customers = await db.customers.find({}, {"_id": 0}).sort("name", 1).to_list(20000)
     return customers
 
 @api_router.post("/customers")

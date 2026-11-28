@@ -25,7 +25,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
 
   const save = async (e) => {
     e.preventDefault();
-    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity) || 0, off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active, role: form.role, share: Number(form.share), speed_m_min: Number(form.speed_m_min) || 0, ends: Number(form.ends) || 1, lead_time_days: Math.max(0, parseInt(form.lead_time_days, 10) || 0) };
+    const body = { name: form.name, process: form.process, daily_capacity: Number(form.daily_capacity) || 0, off_days: form.off_days, order: Number(form.order) || 0, is_active: form.is_active, role: form.role, share: Number(form.share), speed_m_min: Number(form.speed_m_min) || 0, ends: Number(form.ends) || 1, lead_time_days: form.lead_time_days === '' ? 1 : Math.max(0, parseInt(form.lead_time_days, 10) || 0) };
     try {
       if (editId) await api.put(`/ppt/machines/${editId}`, body); else await api.post('/ppt/machines', body);
       toast.success('Machine saved'); setForm(null); onChanged();
@@ -42,7 +42,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
     <div className="space-y-3" data-testid="machines-tab">
       <div className="flex items-center justify-between">
         <p className="text-sm text-zinc-500">Line stages in route order. Capacity is metres per working day; lead time is days before the next stage can start.</p>
-        {isAdmin && <Button size="sm" className="rounded-sm" onClick={openNew} data-testid="add-machine-btn"><Plus className="w-4 h-4 mr-1" /> Add machine</Button>}
+        {isAdmin && <Button size="sm" className="rounded-sm" onClick={openNew} data-testid="add-machine-btn"><Plus className="w-4 h-4 mr-1" /> Add line stage</Button>}
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white divide-y divide-zinc-100">
         {machines.map(m => (
@@ -63,7 +63,7 @@ export default function MachinesTab({ machines, isAdmin, onChanged }) {
       </div>
       <Dialog open={!!form} onOpenChange={o => !o && setForm(null)}>
         <DialogContent className="max-w-md rounded-sm" data-testid="machine-dialog">
-          <DialogHeader><DialogTitle>{editId ? 'Edit machine' : 'Add machine'}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editId ? 'Edit line stage' : 'Add line stage'}</DialogTitle></DialogHeader>
           {form && (
             <form onSubmit={save} className="space-y-3">
               <div><Label>Name</Label><Input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} data-testid="machine-name-input" /></div>

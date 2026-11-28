@@ -5,7 +5,7 @@ import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
 import { Plus, X } from 'lucide-react';
-import { n0 } from './ui';
+import { n0, dday } from './ui';
 import { toast } from 'sonner';
 
 const EMPTY_ROW = { design_no: '', colourway: '', order_meters: '' };
@@ -45,7 +45,7 @@ export const AddDesignsDialog = ({ open, onClose, onSaved }) => {
         </div>
         {lot && (
           <div className="grid grid-cols-4 gap-2 text-xs" data-testid="add-designs-lot-info">
-            {[['Party', lot.party], ['Quality / width', `${lot.quality} · ${lot.width}in`], ['Delivery', lot.delivery_date || '—'], ['Metres received', n0(lot.meters_received)]].map(([k, v]) => (
+            {[['Party', lot.party], ['Quality / width', `${lot.quality} · ${lot.width}in`], ['Delivery', dday(lot.delivery_date)], ['Metres received', n0(lot.meters_received)]].map(([k, v]) => (
               <div key={k} className="border border-zinc-200 rounded-sm px-2 py-1.5"><div className="text-[10px] uppercase text-zinc-400">{k}</div><div className="font-semibold truncate">{v}</div></div>
             ))}
           </div>
@@ -58,7 +58,7 @@ export const AddDesignsDialog = ({ open, onClose, onSaved }) => {
               <Input value={r.colourway} onChange={e => setRow(i, 'colourway', e.target.value)} className="h-8" data-testid={`add-design-colour-${i}`} />
               <Input type="number" min="0" value={r.order_meters} onChange={e => setRow(i, 'order_meters', e.target.value)} className="h-8"
                 onKeyDown={e => e.key === 'Enter' && i === rows.length - 1 && setRows(rs => [...rs, { ...EMPTY_ROW }])} data-testid={`add-design-meters-${i}`} />
-              <button type="button" onClick={() => setRows(rs => (rs.length > 1 ? rs.filter((_, j) => j !== i) : rs))} className="text-zinc-400 hover:text-rose-600"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setRows(rs => (rs.length > 1 ? rs.filter((_, j) => j !== i) : rs))} className="text-zinc-400 hover:text-rose-600" data-testid={`add-design-remove-${i}`}><X className="w-4 h-4" /></button>
             </div>
           ))}
           <button type="button" onClick={() => setRows(rs => [...rs, { ...EMPTY_ROW }])} className="text-xs text-zinc-600 hover:text-zinc-900 inline-flex items-center gap-1" data-testid="add-design-row"><Plus className="w-3.5 h-3.5" /> Add row</button>
