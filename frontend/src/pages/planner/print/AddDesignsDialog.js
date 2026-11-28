@@ -11,19 +11,20 @@ import { toast } from 'sonner';
 const EMPTY_ROW = { enquiry_number: '', design_no: '', colourway: '', order_meters: '' };
 
 // Add designs to a chosen lot from the Design register; lot details come from the Lot register.
-export const AddDesignsDialog = ({ open, onClose, onSaved }) => {
+export const AddDesignsDialog = ({ open, onClose, onSaved, enquiryNumber = null }) => {
   const [lots, setLots] = useState([]);
   const [lotId, setLotId] = useState('');
   const [rows, setRows] = useState([{ ...EMPTY_ROW }]);
   useEffect(() => {
     if (!open) return;
-    setLotId(''); setRows([{ ...EMPTY_ROW }]);
+    setLotId(''); setRows([{ ...EMPTY_ROW, enquiry_number: enquiryNumber || '' }]);
     api.get('/pp/lots', { params: { status: 'open' } }).then(r => setLots(r.data));
   }, [open]);
   const lot = lots.find(l => l.id === lotId);
-  const newRow = () => ({ ...EMPTY_ROW, enquiry_number: lot?.enquiry_number || '' });
+  const newRow = () => ({ ...EMPTY_ROW, enquiry_number: enquiryNumber || lot?.enquiry_number || '' });
   const pickLot = (id) => {
     setLotId(id);
+    if (enquiryNumber) return;
     const no = lots.find(l => l.id === id)?.enquiry_number || '';
     setRows(rs => rs.map(r => (r.enquiry_number ? r : { ...r, enquiry_number: no })));
   };
@@ -41,9 +42,9 @@ export const AddDesignsDialog = ({ open, onClose, onSaved }) => {
   return (
     <Dialog open={open} onOpenChange={o => !o && onClose()}>
       <DialogContent className="max-w-2xl rounded-sm max-h-[90vh] overflow-y-auto" data-testid="add-designs-dialog">
-        <DialogHeader><DialogTitle>Add designs</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{enquiryNumber ? `Add designs for enquiry #${enquiryNumber}` : 'Add designs'}</DialogTitle></DialogHeader>
         <div>
-          <Label>Lot</Label>
+          <Label>Lot number *</Label>
           <select value={lotId} onChange={e => pickLot(e.target.value)} className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white" data-testid="add-designs-lot">
             <option value="">Pick a lot from the Lot register…</option>
             {lots.map(l => <option key={l.id} value={l.id}>{l.lot_no} · {l.party} · {l.quality} · {n0(l.meters_received)} m</option>)}
@@ -60,7 +61,7 @@ export const AddDesignsDialog = ({ open, onClose, onSaved }) => {
           <div className="grid grid-cols-[90px_1fr_1fr_110px_24px] gap-2 text-[11px] uppercase tracking-wide text-zinc-500"><span>Enquiry #</span><span>Design no</span><span>Colourway</span><span>Order m</span><span /></div>
           {rows.map((r, i) => (
             <div key={i} className="grid grid-cols-[90px_1fr_1fr_110px_24px] gap-2">
-              <Input type="number" min="1" placeholder="#" value={r.enquiry_number} onChange={e => setRow(i, 'enquiry_number', e.target.value)} className="h-8" data-testid={`add-design-enquiry-${i}`} />
+              <Input type="number" min="1" placeholder="#" value={r.enquiry_number} disabled={!!enquiryNumber} onChange={e => setRow(i, 'enquiry_number', e.target.value)} className="h-8" data-testid={`add-design-enquiry-${i}`} />
               <Input value={r.design_no} onChange={e => setRow(i, 'design_no', e.target.value)} className="h-8" data-testid={`add-design-no-${i}`} />
               <Input value={r.colourway} onChange={e => setRow(i, 'colourway', e.target.value)} className="h-8" data-testid={`add-design-colour-${i}`} />
               <Input type="number" min="0" value={r.order_meters} onChange={e => setRow(i, 'order_meters', e.target.value)} className="h-8"

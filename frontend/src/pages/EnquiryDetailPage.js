@@ -15,6 +15,7 @@ import { fileUrl } from '../lib/fileUrl';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
 import { SendToPlanButton, useEnquiryJobs } from './planner/SendToPlanButton';
 import { PrintProgressCard } from './planner/PrintProgressCard';
+import { EnquiryDesignsCard } from './planner/print/EnquiryDesignsCard';
 import { ShareProgressButton } from './planner/ShareProgressButton';
 
 function VoiceNotePlayer({ storagePath }) {
@@ -339,6 +340,7 @@ export default function EnquiryDetailPage() {
       </div>
 
       <PrintProgressCard jobs={pptJobs} lots={pptLots} />
+      <EnquiryDesignsCard enquiry={enquiry} />
 
       {/* Image */}
       <Card className="bg-white border-zinc-200 rounded-sm">
