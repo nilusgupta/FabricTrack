@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { SendToPlanButton, useEnquiryJobs } from './planner/SendToPlanButton';
 import { PrintProgressCard } from './planner/PrintProgressCard';
 import { EnquiryDesignsCard } from './planner/print/EnquiryDesignsCard';
+import { PoOkayButton } from './planner/print/PoOkayButton';
 import { ShareProgressButton } from './planner/ShareProgressButton';
 
 function VoiceNotePlayer({ storagePath }) {
@@ -218,6 +219,7 @@ export default function EnquiryDetailPage() {
     }
   }, [id, navigate]);
 
+  const [designsKey, setDesignsKey] = useState(0);
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const stageMap = {};
@@ -316,9 +318,10 @@ export default function EnquiryDetailPage() {
               <Badge className="rounded-sm text-xs bg-blue-50 text-blue-600 border border-blue-200 shrink-0" data-testid="enquiry-status-badge">Open</Badge>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type} · Created by {enquiry.created_by_name}</p>
+          <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type}{enquiry.po_no ? ` · PO ${enquiry.po_no}${enquiry.po_meters ? ` (${enquiry.po_meters} m)` : ''}` : ''} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <PoOkayButton enquiry={enquiry} stages={stages} onDone={() => { fetchData(); setDesignsKey(k => k + 1); }} />
           <SendToPlanButton enquiry={enquiry} jobs={pptJobs} lots={pptLots} onSaved={reloadPptJobs} />
           <ShareProgressButton enquiryId={enquiry.id} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
@@ -340,7 +343,7 @@ export default function EnquiryDetailPage() {
       </div>
 
       <PrintProgressCard jobs={pptJobs} lots={pptLots} />
-      <EnquiryDesignsCard enquiry={enquiry} onChanged={reloadPptJobs} />
+      <EnquiryDesignsCard key={designsKey} enquiry={enquiry} onChanged={reloadPptJobs} />
 
       {/* Image */}
       <Card className="bg-white border-zinc-200 rounded-sm">

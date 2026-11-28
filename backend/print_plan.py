@@ -86,6 +86,14 @@ class DesignUpdate(BaseModel):
     enquiry_number: Optional[int] = Field(default=None, ge=0)
 
 
+class PoOkayIn(BaseModel):
+    po_no: str = Field(min_length=1)
+    po_meters: float = Field(gt=0)
+    design_no: str = Field(min_length=1)
+    colourway: str = ""
+    lot_id: str
+
+
 class BulkDesigns(BaseModel):
     lot_id: str
     rows: List[Dict] = Field(min_length=1)
@@ -409,6 +417,32 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
         await db.pp_designs.insert_one(doc)
         doc.pop("_id", None)
         return doc
+
+    @router.post("/po-okay/{enquiry_id}")
+    async def po_okay(enquiry_id: str, body: PoOkayIn, request: Request):
+        # PO confirmed on an enquiry: save PO, move its design into the design register, close the enquiry.
+        user = await get_current_user(request)
+        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "status": 1, "enquiry_number": 1, "image_path": 1})
+        if not enq:
+            raise HTTPException(status_code=404, detail="Enquiry not found")
+        if enq.get("status") == "closed":
+            raise HTTPException(status_code=400, detail="Enquiry is already closed")
+        lot = await _lot(body.lot_id)
+        now = _now()
+        design = {"id": secrets.token_hex(8), "lot_id": lot["id"], "design_no": body.design_no.strip(), "colourway": body.colourway.strip(),
+                  "order_meters": body.po_meters, "printed_meters": 0, "print_date": "", "remarks": f"PO {body.po_no.strip()}",
+                  "enquiry_id": enquiry_id, "enquiry_number": enq.get("enquiry_number", ""), "image_path": enq.get("image_path", ""),
+                  "po_no": body.po_no.strip(), "created_at": now}
+        await db.pp_designs.insert_one(design)
+        await db.enquiries.update_one({"id": enquiry_id}, {"$set": {
+            "po_no": body.po_no.strip(), "po_meters": body.po_meters, "status": "closed", "closed_at": now,
+            "closed_by": user["_id"], "updated_at": now}})
+        await db.enquiry_history.insert_one({
+            "id": secrets.token_hex(12), "enquiry_id": enquiry_id, "stage_id": "", "type": "status_change",
+            "old_value": "open", "new_value": "closed", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
+            "changed_at": now, "notes": f"PO {body.po_no.strip()} okay – design {design['design_no']} moved to design register (lot {lot['lot_no']})"})
+        design.pop("_id", None)
+        return {"design": design, "lot_no": lot["lot_no"], "status": "closed"}
 
     @router.post("/designs/bulk")
     async def bulk_designs(body: BulkDesigns, request: Request):
