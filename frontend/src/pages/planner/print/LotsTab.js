@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import api from '../../../lib/api';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
-import { Plus, Search } from 'lucide-react';
+import { FileSpreadsheet, Plus, Search } from 'lucide-react';
+import { ImportLotsDialog } from './ImportLotsDialog';
 import { TH, TD, SEL, Box, Empty, Pill, Alert, n0, dday } from './ui';
 import { LotDialog } from './LotDialog';
 import { LotSheet } from './LotSheet';
@@ -21,6 +22,7 @@ export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState({ open: false, lot: null });
   const [openId, setOpenId] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(async () => {
     setLots((await api.get('/pp/lots', { params: { status: status || undefined, team: team || undefined, search: search || undefined } })).data);
@@ -41,7 +43,8 @@ export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
           <button key={l} type="button" onClick={() => setStatus(k)} data-testid={`lots-filter-${l.replace(' ', '-').toLowerCase()}`}
             className={`text-xs px-2.5 py-1 border rounded-sm ${status === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>{l}</button>))}</div>
         <select value={team} onChange={e => setTeam(e.target.value)} className={SEL} data-testid="lots-team-filter"><option value="">All teams</option>{teams.map(t => <option key={t}>{t}</option>)}</select>
-        <Button size="sm" className="rounded-sm ml-auto" onClick={() => setDialog({ open: true, lot: null })} data-testid="new-lot-btn"><Plus className="w-4 h-4 mr-1" /> New lot</Button>
+        <Button size="sm" variant="outline" className="rounded-sm ml-auto" onClick={() => setImporting(true)} data-testid="import-lots-btn"><FileSpreadsheet className="w-4 h-4 mr-1" /> Import from Excel</Button>
+        <Button size="sm" className="rounded-sm" onClick={() => setDialog({ open: true, lot: null })} data-testid="new-lot-btn"><Plus className="w-4 h-4 mr-1" /> New lot</Button>
       </div>
       <Box>
         <table className="w-full text-xs">
@@ -68,6 +71,7 @@ export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
           </tbody>
         </table>
       </Box>
+      <ImportLotsDialog open={importing} onClose={() => setImporting(false)} onDone={() => { load(); onChanged(); }} />
       <LotDialog open={dialog.open} lot={dialog.lot} onClose={() => setDialog({ open: false, lot: null })} onSaved={() => { load(); onChanged(); }} />
       <LotSheet lot={openLot} isAdmin={isAdmin} onClose={() => setOpenId(null)} onEdit={l => setDialog({ open: true, lot: l })} onChanged={() => { load(); onChanged(); }} />
     </div>

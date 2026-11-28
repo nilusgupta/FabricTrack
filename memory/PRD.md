@@ -249,3 +249,7 @@
   customer rename cascades to lots/runs/reprints. Buyer link uses linked lots when no PPT jobs.
   Seed script backend/scripts/seed_print_line.py (DELETES ppt jobs/machines/templates/holidays, loads 9 workbook stages).
   Tested iteration_16 (76/76 backend incl. regression, frontend all flows).
+- 2026-11: Excel import (backend/pp_import.py, POST /api/pp/import multipart: file, confirm, skip_examples, open_only).
+  Reads Lot Register / Design Register / Party Pending by header names (in memory, no disk writes); preview then confirm;
+  skips existing lot numbers, example rows, fully dispatched lots; creates missing customers; sets team from workbook when
+  customer has none and name matches settings teams; bumps lot counter with $max. UI: "Import from Excel" on Lot register.

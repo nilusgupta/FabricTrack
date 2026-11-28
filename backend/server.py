@@ -2066,6 +2066,9 @@ app.include_router(build_share_router(db, get_current_user))
 from print_plan import build_router as build_print_plan_router  # noqa: E402
 app.include_router(build_print_plan_router(db, get_current_user, require_admin))
 
+from pp_import import build_router as build_pp_import_router  # noqa: E402
+app.include_router(build_pp_import_router(db, get_current_user))
+
 # CORS
 app.add_middleware(
     CORSMiddleware,
