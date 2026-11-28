@@ -39,3 +39,10 @@ export const printHtml = (title, html) => {
   w.document.close(); w.focus(); w.print();
 };
 export const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export const LotEta = ({ l, testId }) => (
+  <span className={`whitespace-nowrap ${l.eta_late ? 'text-rose-600 font-semibold' : 'text-zinc-800'}`} data-testid={testId}
+    title={l.eta_unplanned ? `${l.eta_unplanned} pending design(s) without a line job` : l.eta_late ? 'After delivery date' : 'Last line-job stage end'}>
+    {l.eta_date ? dday(l.eta_date) : '—'}{l.eta_unplanned > 0 && <span className="text-amber-600 font-normal"> +{l.eta_unplanned} unplanned</span>}
+  </span>
+);

@@ -283,7 +283,28 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             views = [v for v in views if v["alert"]]
         elif status:
             views = [v for v in views if v["status"] == status]
+        await add_eta(views)
         return list(reversed(views))
+
+    async def add_eta(views):
+        # Lot ETA = latest planned end across the line jobs of its designs (stages already include lead times).
+        ids = [v["id"] for v in views]
+        designs = await db.pp_designs.find({"lot_id": {"$in": ids}}, {"_id": 0, "id": 1, "lot_id": 1, "order_meters": 1, "printed_meters": 1}).to_list(30000)
+        jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0, "design_id": 1, "ops.planned": 1}).to_list(30000)}
+        by_lot: Dict[str, List] = {}
+        for d in designs:
+            by_lot.setdefault(d["lot_id"], []).append(d)
+        for v in views:
+            ends, unplanned = [], 0
+            for d in by_lot.get(v["id"], []):
+                j = jobs.get(d["id"])
+                if j:
+                    ends += [p["date"] for o in j.get("ops", []) for p in o.get("planned", [])]
+                elif d["order_meters"] - d.get("printed_meters", 0) > 0:
+                    unplanned += 1
+            v["eta_date"] = max(ends) if ends else ""
+            v["eta_unplanned"] = unplanned
+            v["eta_late"] = bool(v["eta_date"] and v.get("delivery_date") and v["eta_date"] > v["delivery_date"])
 
     async def _enquiry_bits(enquiry_id):
         if not enquiry_id:

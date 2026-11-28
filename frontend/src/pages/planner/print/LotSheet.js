@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from '../../../component
 import { Button } from '../../../components/ui/button';
 import { Textarea } from '../../../components/ui/textarea';
 import { Edit2, Trash2, X } from 'lucide-react';
-import { TH, TD, Box, Empty, Pill, Alert, n0, dday } from './ui';
+import { TH, TD, Box, Empty, Pill, Alert, n0, dday, LotEta } from './ui';
 import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 import { toast } from 'sonner';
 
@@ -43,6 +43,7 @@ export const LotSheet = ({ lot, isAdmin, onPatch, onClose, onEdit, onChanged }) 
             <Pill v={lot.status} /> <Alert v={lot.alert} />
             <span>{lot.quality} · {lot.width}in · {lot.pt_method}</span>
             <span>· Delivery {dday(lot.delivery_date)}</span>
+            <span>· ETA <LotEta l={lot} testId="lot-sheet-eta" /></span>
             {lot.enquiry_number && <span>· Enquiry #{lot.enquiry_number}</span>}
             {lot.waiting_for && <span className="text-amber-700">· Waiting for {lot.waiting_for}</span>}
             <div className="ml-auto flex gap-1">

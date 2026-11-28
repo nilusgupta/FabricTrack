@@ -267,3 +267,4 @@
 - 2026-11: Design register asks Enquiry # per design (Add designs dialog prefilled from lot's enquiry; inline edit + open link in register; validated, 400 if not found). Line job from design carries enquiry_id.
 - 2026-11: Enquiry page Designs card (GET /pp/designs?enquiry_id=): lot, design, order/printed/balance m, status, line job + totals; 'Add designs' asks lot number with enquiry # locked.
 - 2026-11: Enquiry Designs card: '+ Line job' per design (prefilled JobFormDialog), refreshes print progress.
+- 2026-11: Lot ETA = latest planned stage end of its designs' line jobs (lead times included); eta_date/eta_unplanned/eta_late on GET /pp/lots; shown in Lot register (ETA col), lot sheet, enquiry print progress. Red if after delivery.

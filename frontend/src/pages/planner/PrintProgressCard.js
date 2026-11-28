@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Printer, Check } from 'lucide-react';
 import { StatusPill } from './StatusPill';
 import { fmtDay, opRange } from './plannerUtils';
-import { Pill, Alert, n0 } from './print/ui';
+import { Pill, Alert, n0, LotEta } from './print/ui';
 
 const DOT = {
   planned: 'bg-white border-zinc-300 text-zinc-500',
@@ -41,7 +41,7 @@ const LotProgress = ({ l }) => {
         <Link to={`/planner?tab=lots&lot=${l.id}`} className="font-mono font-semibold text-zinc-900 hover:underline">{l.lot_no}</Link>
         <Pill v={l.status} /> <Alert v={l.alert} />
         <span className="text-zinc-500">{l.quality} · {l.width}in · {l.designs_count} designs</span>
-        <span className="ml-auto text-zinc-500">{l.next_run_date ? <>Next print run <b className="text-zinc-800">{fmtDay(l.next_run_date)}</b> · </> : ''}Delivery <b className="text-zinc-800">{fmtDay(l.delivery_date)}</b></span>
+        <span className="ml-auto text-zinc-500">{l.next_run_date ? <>Next print run <b className="text-zinc-800">{fmtDay(l.next_run_date)}</b> · </> : ''}Delivery <b className="text-zinc-800">{fmtDay(l.delivery_date)}</b> · ETA <b><LotEta l={l} testId={`print-progress-lot-eta-${l.id}`} /></b></span>
       </div>
       <div className="flex items-center gap-3">
         <div className="flex gap-1.5">
