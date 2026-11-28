@@ -89,7 +89,7 @@ export default function EnquiryDetailPage() {
   const [searchParams] = useSearchParams();
   const returnTo = searchParams.get('returnTo') || '/enquiries';
   const { user } = useAuth();
-  const { jobs: pptJobs, reload: reloadPptJobs } = useEnquiryJobs(id);
+  const { jobs: pptJobs, lots: pptLots, reload: reloadPptJobs } = useEnquiryJobs(id);
   const [enquiry, setEnquiry] = useState(null);
   const [stages, setStages] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -318,7 +318,7 @@ export default function EnquiryDetailPage() {
           <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <SendToPlanButton enquiry={enquiry} jobs={pptJobs} onSaved={reloadPptJobs} />
+          <SendToPlanButton enquiry={enquiry} jobs={pptJobs} lots={pptLots} onSaved={reloadPptJobs} />
           <ShareProgressButton enquiryId={enquiry.id} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
             <Button variant="outline" size="sm" onClick={async () => { if (window.confirm('Close this enquiry?')) { try { await api.put(`/enquiries/${id}/close`); toast.success('Enquiry closed'); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); } } }} data-testid="close-enquiry-button" className="border-amber-200 text-amber-700 hover:bg-amber-50">
@@ -338,7 +338,7 @@ export default function EnquiryDetailPage() {
         </div>
       </div>
 
-      <PrintProgressCard jobs={pptJobs} />
+      <PrintProgressCard jobs={pptJobs} lots={pptLots} />
 
       {/* Image */}
       <Card className="bg-white border-zinc-200 rounded-sm">

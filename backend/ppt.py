@@ -409,6 +409,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=404, detail="Stage not found")
         if job["ops"][idx]["status"] == "done":
             raise HTTPException(status_code=400, detail="Completed stages cannot be moved")
+        if job.get("source") == "print_run" and idx == 0:
+            raise HTTPException(status_code=400, detail="Move this print run in the Daily print plan")
         if body.machine_id and not await db.ppt_machines.find_one({"id": body.machine_id, "is_active": True}):
             raise HTTPException(status_code=400, detail="Machine not found or inactive")
         prev_end = _op_end(job["ops"][idx - 1]) if idx > 0 else None
@@ -682,4 +684,43 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="print-plan-{day}.xlsx"'})
 
+    LINE_ROLES = ["printer", "steamer", "washer", "stenter"]
+
+    async def sync_run(run, delete=False):
+        # Mirror a daily print run as a line job: printer on the run date, then steamer -> washer -> stenter by capacity.
+        jid = f"run-{run['id']}"
+        if delete:
+            await db.ppt_jobs.delete_one({"id": jid})
+            return
+        ms = await _machines(active_only=True)
+        route = [next((m for m in ms if m.get("role") == r), None) for r in LINE_ROLES]
+        route = [m for m in route if m]
+        if not route or route[0].get("role") != "printer":
+            return
+        metres = run["actual_meters"] if run.get("actual_meters") is not None else run["planned_meters"]
+        job = await db.ppt_jobs.find_one({"id": jid}, {"_id": 0})
+        old_ops = {o["machine_id"]: o for o in (job or {}).get("ops", [])}
+        ops = []
+        for i, m in enumerate(route):
+            o = old_ops.get(m["id"]) or {"id": secrets.token_hex(6), "status": "planned", "planned": [], "actual_metres": 0,
+                                         "remarks": "", "updated_at": "", "updated_by": ""}
+            ops.append({**o, "seq": i, "machine_id": m["id"]})
+        printer = ops[0]
+        printer["planned"] = [{"date": run["date"], "metres": run["planned_meters"]}]
+        if run.get("actual_meters") is not None:
+            printer.update(status="done", actual_metres=run["actual_meters"],
+                           actual_log=[{"id": "run", "date": run["date"], "metres": run["actual_meters"], "by": "print plan"}])
+        elif printer["status"] == "done":
+            printer.update(status="planned", actual_metres=0, actual_log=[])
+        job = {**(job or {}), "id": jid, "job_no": f"RUN {run['date'][8:10]}/{run['date'][5:7]} #{run.get('seq', 1)}",
+               "design_no": f"{run['party']} · {run['quality']}", "customer_name": run["party"], "fabric_type": run["quality"],
+               "colourways": "", "metres": metres, "start_date": run["date"], "due_date": "", "priority": "normal",
+               "remarks": run.get("remarks", ""), "enquiry_id": "", "image_path": "", "enquiry_number": "", "source": "print_run",
+               "run_id": run["id"], "ops": ops, "created_at": (job or {}).get("created_at") or _now()}
+        if len(ops) > 1:
+            await _schedule(job, 1, _d(run["date"]) + timedelta(days=1))
+        job["updated_at"] = _now()
+        await db.ppt_jobs.replace_one({"id": jid}, job, upsert=True)
+
+    router.sync_run = sync_run
     return router

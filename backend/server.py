@@ -2058,13 +2058,16 @@ app.include_router(build_stage_eta_router(db, get_current_user, get_cached))
 app.include_router(build_prefs_router(db, get_current_user))
 
 from ppt import build_router as build_ppt_router  # noqa: E402
-app.include_router(build_ppt_router(db, get_current_user, require_admin))
+ppt_router = build_ppt_router(db, get_current_user, require_admin)
+app.include_router(ppt_router)
 
 from share_links import build_router as build_share_router  # noqa: E402
 app.include_router(build_share_router(db, get_current_user))
 
 from print_plan import build_router as build_print_plan_router  # noqa: E402
-app.include_router(build_print_plan_router(db, get_current_user, require_admin))
+print_plan_router = build_print_plan_router(db, get_current_user, require_admin, ppt_router.sync_run)
+app.include_router(print_plan_router)
+app.add_event_handler("startup", print_plan_router.sync_all)
 
 from pp_import import build_router as build_pp_import_router  # noqa: E402
 app.include_router(build_pp_import_router(db, get_current_user))

@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
-import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { Plus, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import { StatusPill } from './StatusPill';
-import { JobFormDialog } from './JobFormDialog';
 import { JobDetailSheet } from './JobDetailSheet';
 import { fmtDay } from './plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
@@ -19,11 +17,10 @@ const Progress = ({ done, total }) => (
   </div>
 );
 
-export default function JobsList({ machines, templates, isAdmin, refreshKey, onChanged }) {
+export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
-  const [creating, setCreating] = useState(false);
   const [params] = useSearchParams();
   const [openId, setOpenId] = useState(params.get('job'));
 
@@ -47,7 +44,7 @@ export default function JobsList({ machines, templates, isAdmin, refreshKey, onC
               className={`text-xs px-2.5 py-1 border rounded-sm transition-colors ${status === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>{l}</button>
           ))}
         </div>
-        <Button size="sm" className="rounded-sm ml-auto" onClick={() => setCreating(true)} disabled={!machines.length} data-testid="new-job-btn"><Plus className="w-4 h-4 mr-1" /> New job</Button>
+        <span className="text-xs text-zinc-500 ml-auto">Line jobs are created from the Daily print plan. Older jobs are read-only.</span>
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">
         <table className="w-full text-xs">
@@ -72,7 +69,6 @@ export default function JobsList({ machines, templates, isAdmin, refreshKey, onC
           </tbody>
         </table>
       </div>
-      <JobFormDialog open={creating} machines={machines} templates={templates} onClose={() => setCreating(false)} onSaved={() => { load(); onChanged(); }} />
       <JobDetailSheet job={openJob} machines={machines} isAdmin={isAdmin} onClose={() => setOpenId(null)} onChanged={() => { load(); onChanged(); }} />
     </div>
   );

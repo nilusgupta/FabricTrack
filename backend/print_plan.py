@@ -153,7 +153,7 @@ def lot_ready(lot):
     return lot.get("pt_done") in ("Y", "Online") and lot.get("files_ok") and lot.get("sample_approved")
 
 
-def build_router(db, get_current_user, require_admin) -> APIRouter:
+def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
     router = APIRouter(prefix="/api/pp")
 
     async def settings():
@@ -259,9 +259,17 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     # ---------- lots ----------
     @router.get("/lots")
-    async def list_lots(request: Request, status: Optional[str] = None, search: Optional[str] = None, team: Optional[str] = None):
+    async def list_lots(request: Request, status: Optional[str] = None, search: Optional[str] = None, team: Optional[str] = None,
+                        enquiry_id: Optional[str] = None):
         await get_current_user(request)
         views, _, _ = await lot_views()
+        if enquiry_id:
+            views = [v for v in views if v.get("enquiry_id") == enquiry_id]
+            for v in views:
+                nxt = await db.pp_runs.find_one({"group_key": v["group_key"], "actual_meters": None, "date": {"$gte": date.today().isoformat()}},
+                                                {"_id": 0, "date": 1}, sort=[("date", 1)])
+                v["next_run_date"] = nxt["date"] if nxt else ""
+                v["designs"] = [design_view(d, v, {}) for d in await db.pp_designs.find({"lot_id": v["id"]}, {"_id": 0}).to_list(500)]
         if search:
             rx = re.compile(re.escape(search), re.I)
             views = [v for v in views if rx.search(f"{v['lot_no']} {v['party']} {v['quality']}")]
@@ -521,6 +529,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                "gap_reason": body.gap_reason, "remarks": body.remarks, "created_at": _now()}
         await db.pp_runs.insert_one(doc)
         doc.pop("_id", None)
+        await sync_run(doc)
         return doc
 
     @router.put("/runs/{run_id}")
@@ -536,12 +545,27 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         res = await db.pp_runs.update_one({"id": run_id}, {"$set": data})
         if not res.matched_count:
             raise HTTPException(status_code=404, detail="Run not found")
-        return await db.pp_runs.find_one({"id": run_id}, {"_id": 0})
+        run = await db.pp_runs.find_one({"id": run_id}, {"_id": 0})
+        await sync_run(run)
+        return run
 
     @router.delete("/runs/{run_id}")
     async def delete_run(run_id: str, request: Request):
         await get_current_user(request)
         await db.pp_runs.delete_one({"id": run_id})
+        await sync_run({"id": run_id}, delete=True)
+        return {"ok": True}
+
+    async def sync_all():
+        async for r in db.pp_runs.find({}, {"_id": 0}).sort("date", 1):
+            await sync_run(r)
+
+    router.sync_all = sync_all
+
+    @router.post("/runs/sync")
+    async def resync_runs(request: Request):
+        await require_admin(request)
+        await sync_all()
         return {"ok": True}
 
     @router.post("/runs/reorder")
@@ -549,6 +573,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await get_current_user(request)
         for i, rid in enumerate(body.ids):
             await db.pp_runs.update_one({"id": rid, "date": _d(body.date).isoformat()}, {"$set": {"seq": i + 1}})
+        async for r in db.pp_runs.find({"date": _d(body.date).isoformat()}, {"_id": 0}):
+            await sync_run(r)
         return {"ok": True}
 
     @router.post("/runs/auto-sequence")
@@ -561,6 +587,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         runs.sort(key=lambda r: (first_seen[(r["quality"], r["width"], r["pt_method"])], r["party"], r["seq"]))
         for i, r in enumerate(runs):
             await db.pp_runs.update_one({"id": r["id"]}, {"$set": {"seq": i + 1}})
+            await sync_run({**r, "seq": i + 1})
         return {"ok": True}
 
     # ---------- line balance ----------

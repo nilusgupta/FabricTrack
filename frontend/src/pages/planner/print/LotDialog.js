@@ -12,16 +12,16 @@ import { toast } from 'sonner';
 const blank = () => ({ inward_date: todayISO(), party: '', quality: '', width: '', meters_received: '', delivery_date: '', priority: 'Normal',
   pt_done: 'N', files_ok: false, sample_approved: false, meters_dispatched: 0, remarks: '', enquiry_id: '' });
 
-export const LotDialog = ({ open, lot, onClose, onSaved }) => {
+export const LotDialog = ({ open, lot, prefill = null, onClose, onSaved }) => {
   const [f, setF] = useState(blank());
   const [opts, setOpts] = useState({ customers: [], fabrics: [] });
   useEffect(() => {
     if (!open) return;
-    setF(lot ? { ...blank(), ...lot } : blank());
+    setF(lot ? { ...blank(), ...lot } : { ...blank(), ...(prefill || {}) });
     Promise.all([api.get('/customers'), api.get('/fabric-types')]).then(([c, ft]) => setOpts({
       customers: c.data.map(x => x.name), fabrics: (ft.data.fabric_types || ft.data.items || ft.data || []).map(x => x.name),
     })).catch(() => {});
-  }, [open, lot]);
+  }, [open, lot, prefill]);
   const set = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }));
 
   const submit = async (e) => {

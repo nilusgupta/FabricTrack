@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../../lib/api';
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
@@ -17,11 +18,12 @@ const Check = ({ checked, onChange, testId }) => (
 
 export default function LotsTab({ isAdmin, teams, refreshKey, onChanged }) {
   const [lots, setLots] = useState([]);
-  const [status, setStatus] = useState('open');
+  const [status, setStatus] = useState(new URLSearchParams(window.location.search).get('lot') ? '' : 'open');
   const [team, setTeam] = useState('');
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState({ open: false, lot: null });
-  const [openId, setOpenId] = useState(null);
+  const [params] = useSearchParams();
+  const [openId, setOpenId] = useState(params.get('lot'));
   const [importing, setImporting] = useState(false);
 
   const load = useCallback(async () => {
