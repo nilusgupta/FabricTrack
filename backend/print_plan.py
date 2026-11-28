@@ -73,6 +73,7 @@ class DesignIn(BaseModel):
     printed_meters: float = Field(default=0, ge=0)
     print_date: str = ""
     remarks: str = ""
+    enquiry_number: Optional[int] = None
 
 
 class DesignUpdate(BaseModel):
@@ -82,6 +83,7 @@ class DesignUpdate(BaseModel):
     printed_meters: Optional[float] = Field(default=None, ge=0)
     print_date: Optional[str] = None
     remarks: Optional[str] = None
+    enquiry_number: Optional[int] = Field(default=None, ge=0)
 
 
 class BulkDesigns(BaseModel):
@@ -354,7 +356,7 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             views = [v for v in views if v["status"] == status]
         if search:
             rx = re.compile(re.escape(search), re.I)
-            views = [v for v in views if rx.search(f"{v['lot_no']} {v['design_no']} {v['colourway']} {v['party']}")]
+            views = [v for v in views if rx.search(f"{v['lot_no']} {v.get('enquiry_number', '')} {v['design_no']} {v['colourway']} {v['party']}")]
         return views
 
     async def _lot(lot_id):
@@ -363,11 +365,24 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             raise HTTPException(status_code=404, detail="Lot not found")
         return lot
 
+    async def _enquiry_by_no(no):
+        if not no:
+            return {"enquiry_id": "", "enquiry_number": "", "image_path": ""}
+        try:
+            no = int(str(no).strip().lstrip("#"))
+        except ValueError:
+            raise HTTPException(status_code=400, detail=f"Invalid enquiry number: {no}")
+        e = await db.enquiries.find_one({"enquiry_number": no}, {"_id": 0, "id": 1, "image_path": 1})
+        if not e:
+            raise HTTPException(status_code=400, detail=f"Enquiry #{no} not found")
+        return {"enquiry_id": e["id"], "enquiry_number": no, "image_path": e.get("image_path", "")}
+
     @router.post("/designs")
     async def create_design(body: DesignIn, request: Request):
         await get_current_user(request)
         await _lot(body.lot_id)
-        doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_at": _now()}
+        doc = {"id": secrets.token_hex(8), **body.model_dump(exclude={"enquiry_number"}),
+               **(await _enquiry_by_no(body.enquiry_number)), "created_at": _now()}
         await db.pp_designs.insert_one(doc)
         doc.pop("_id", None)
         return doc
@@ -386,6 +401,7 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
             except ValueError:
                 raise HTTPException(status_code=400, detail=f"Invalid metres for design {dn}")
             docs.append({"id": secrets.token_hex(8), "lot_id": body.lot_id, "design_no": dn,
+                         **(await _enquiry_by_no(r.get("enquiry_number"))),
                          "colourway": str(r.get("colourway", "")).strip(), "order_meters": max(m, 0),
                          "printed_meters": 0, "print_date": "", "remarks": "", "created_at": _now()})
         if not docs:
@@ -397,6 +413,9 @@ def build_router(db, get_current_user, require_admin, sync_run) -> APIRouter:
     async def update_design(design_id: str, body: DesignUpdate, request: Request):
         await get_current_user(request)
         data = {k: v for k, v in body.model_dump().items() if v is not None}
+        if "enquiry_number" in body.model_fields_set:
+            data.pop("enquiry_number", None)
+            data.update(await _enquiry_by_no(body.enquiry_number))
         if "printed_meters" in data and "print_date" not in data and data["printed_meters"] > 0:
             data["print_date"] = date.today().isoformat()
         res = await db.pp_designs.update_one({"id": design_id}, {"$set": data})

@@ -4,6 +4,7 @@ import { Input } from '../../../components/ui/input';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { AddDesignsDialog } from './AddDesignsDialog';
 import { JobFormDialog, designPrefill } from '../JobFormDialog';
 import { TH, TD, Box, Empty, Pill, n0, dday } from './ui';
@@ -25,6 +26,10 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load, refreshKey]);
 
   const save = async (d, v) => { await api.put(`/pp/designs/${d.id}`, { printed_meters: Number(v || 0) }); load(); onChanged(); };
+  const saveEnq = async (d, v) => {
+    try { await api.put(`/pp/designs/${d.id}`, { enquiry_number: v ? Number(v) : null }); load(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Failed'); load(); }
+  };
 
   return (
     <div className="space-y-3" data-testid="designs-tab">
@@ -40,11 +45,17 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
       </div>
       <Box>
         <table className="w-full text-xs">
-          <thead className="bg-zinc-50"><tr>{['Lot', 'Design', 'Colourway', 'Order m', 'Party', 'Quality', 'Width', 'PT', 'Delivery', 'Pri', 'Lot ready', 'Printed m', 'Print date', 'Balance', 'Status', 'Print group', 'Team', 'Line job'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
+          <thead className="bg-zinc-50"><tr>{['Lot', 'Enquiry', 'Design', 'Colourway', 'Order m', 'Party', 'Quality', 'Width', 'PT', 'Delivery', 'Pri', 'Lot ready', 'Printed m', 'Print date', 'Balance', 'Status', 'Print group', 'Team', 'Line job'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
           <tbody>
             {rows.slice(0, limit).map(d => (
               <tr key={d.id} className="border-t border-zinc-100" data-testid={`design-row-${d.id}`}>
-                <td className={`${TD} font-mono`}>{d.lot_no}</td><td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
+                <td className={`${TD} font-mono`}>{d.lot_no}</td>
+                <td className={TD}><div className="flex items-center gap-1">
+                  <input key={`${d.id}-e-${d.enquiry_number}`} type="number" min="1" placeholder="#" defaultValue={d.enquiry_number || ''} data-testid={`design-enquiry-${d.id}`}
+                    onBlur={e => String(e.target.value) !== String(d.enquiry_number || '') && saveEnq(d, e.target.value)} className="w-16 h-7 border border-zinc-200 rounded-sm px-1.5 tabular-nums" />
+                  {d.enquiry_id && <Link to={`/enquiries/${d.enquiry_id}`} className="text-[11px] underline text-zinc-500" data-testid={`design-enquiry-link-${d.id}`}>open</Link>}
+                </div></td>
+                <td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
                 <td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td><td className={`${TD} max-w-[140px] truncate`}>{d.party}</td><td className={TD}>{d.quality}</td>
                 <td className={TD}>{d.width}</td><td className={TD}>{d.pt_method}</td><td className={TD}>{dday(d.delivery_date)}</td><td className={TD}>{d.priority}</td>
                 <td className={`${TD} font-bold ${d.lot_ready ? 'text-emerald-700' : 'text-zinc-400'}`}>{d.lot_ready ? 'READY' : 'NO'}</td>
@@ -58,7 +69,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
                     className="text-[11px] px-2 py-0.5 border border-zinc-300 rounded-sm hover:bg-zinc-900 hover:text-white whitespace-nowrap">+ Line job</button>}</td>
               </tr>
             ))}
-            {!rows.length && <Empty cols={18} text="No designs." />}
+            {!rows.length && <Empty cols={19} text="No designs." />}
           </tbody>
         </table>
       </Box>

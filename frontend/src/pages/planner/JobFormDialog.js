@@ -49,7 +49,7 @@ export const EnquiryLink = ({ onPick }) => {
 };
 
 export const designPrefill = (d) => ({
-  design_id: d.id, design_no: d.design_no, customer_name: d.party || '', fabric_type: d.quality || '', colourways: d.colourway || '',
+  design_id: d.id, enquiry_id: d.enquiry_id || '', design_no: d.design_no, customer_name: d.party || '', fabric_type: d.quality || '', colourways: d.colourway || '',
   metres: d.balance || d.order_meters || '', due_date: d.delivery_date || '', priority: d.priority === 'High' ? 'high' : 'normal',
   remarks: `Lot ${d.lot_no}`, design_label: `Lot ${d.lot_no} · ${d.design_no}${d.colourway ? ` · ${d.colourway}` : ''}`,
 });
