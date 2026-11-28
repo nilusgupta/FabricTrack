@@ -20,13 +20,15 @@ import {
   Bell,
   Check,
   Fingerprint,
-  CalendarRange
+  CalendarRange,
+  Settings2
 } from 'lucide-react';
 
 const NAV_ITEMS = [
   { path: '/', label: 'Dashboard', icon: LayoutDashboard },
   { path: '/enquiries', label: 'Enquiries', icon: FileText },
   { path: '/planner', label: 'PPT Planner', icon: CalendarRange },
+  { path: '/planner-setup', label: 'PPT Setup', icon: Settings2 },
   { path: '/stages', label: 'Stage Master', icon: Layers, adminOnly: true },
   { path: '/departments', label: 'Departments', icon: Building2, adminOnly: true },
   { path: '/customers', label: 'Customers', icon: UserCircle, adminOnly: true },
@@ -106,7 +108,7 @@ export default function Layout({ children }) {
 
   const isActive = (path) => {
     if (path === '/') return location.pathname === '/';
-    return location.pathname.startsWith(path);
+    return location.pathname === path || location.pathname.startsWith(`${path}/`);
   };
 
   return (

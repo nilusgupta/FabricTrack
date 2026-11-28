@@ -262,3 +262,4 @@
   Lot register: Designs/PT/Files/Approved columns removed; not asked on create (edit dialog + lot sheet "Ready checks").
   Customers Excel import (POST /api/pp/import-customers). Line stages master (Machines tab renamed) with lead_time_days
   (next stage earliest = prev end + lead; default 1, 0 = same day). "New line job" re-enabled. Tested iteration_18 (99/99).
+- 2026-11: PPT reports (Capacity, Utilisation, Plan vs actual, Teams, Party pending, Reprints) moved to Reports page (tabs ppt-*). PPT Setup is its own menu (/planner-setup: Line stages, Holidays, Settings). Old /planner?tab=... links redirect.

@@ -10,6 +10,13 @@ import UserPerformance from './reports/UserPerformance';
 import DepartmentReport from './reports/DepartmentReport';
 import UserStagesReport from './reports/UserStagesReport';
 import StageETAReport from './reports/StageETAReport';
+import UtilisationTab from './planner/UtilisationTab';
+import PlanVsActualTab from './planner/PlanVsActualTab';
+import CapacityTab from './planner/print/CapacityTab';
+import { TeamsTab, PartiesTab } from './planner/print/TeamsPartiesTabs';
+import ReprintsTab from './planner/print/ReprintsTab';
+
+const PPT_TABS = [['capacity', 'Capacity'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual'], ['teams', 'Teams'], ['parties', 'Party pending'], ['reprints', 'Reprints']];
 
 export default function ReportsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -47,6 +54,9 @@ export default function ReportsPage() {
             <TabsTrigger value="pending" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-pending"><ClipboardList className="w-3 h-3 mr-1.5 hidden sm:block" /> User Stages</TabsTrigger>
             <TabsTrigger value="eta" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-eta"><CalendarClock className="w-3 h-3 mr-1.5 hidden sm:block" /> Stage ETA</TabsTrigger>
             <TabsTrigger value="gantt" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-gantt"><GanttChart className="w-3 h-3 mr-1.5 hidden sm:block" /> Gantt</TabsTrigger>
+            <span className="w-px h-5 bg-zinc-300 mx-1.5 self-center" />
+            <span className="text-[9px] uppercase tracking-widest text-zinc-400 px-1.5 self-center">PPT</span>
+            {PPT_TABS.map(([k, l]) => <TabsTrigger key={k} value={`ppt-${k}`} className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid={`tab-ppt-${k}`}>{l}</TabsTrigger>)}
           </TabsList>
         </div>
         <TabsContent value="enquiries"><EnquiryReport stages={stages} users={users} stageMap={stageMap} userMap={userMap} departments={departments} /></TabsContent>
@@ -56,6 +66,12 @@ export default function ReportsPage() {
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
+        <TabsContent value="ppt-capacity"><CapacityTab /></TabsContent>
+        <TabsContent value="ppt-utilisation"><UtilisationTab /></TabsContent>
+        <TabsContent value="ppt-actual"><PlanVsActualTab /></TabsContent>
+        <TabsContent value="ppt-teams"><TeamsTab /></TabsContent>
+        <TabsContent value="ppt-parties"><PartiesTab /></TabsContent>
+        <TabsContent value="ppt-reprints"><ReprintsTab onChanged={() => {}} /></TabsContent>
       </Tabs>
     </div>
   );

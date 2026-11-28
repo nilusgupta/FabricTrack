@@ -1,32 +1,24 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Navigate, useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import PlanBoard from './PlanBoard';
 import DailyPlan from './DailyPlan';
 import JobsList from './JobsList';
-import MachinesTab from './MachinesTab';
-import UtilisationTab from './UtilisationTab';
-import HolidaysTab from './HolidaysTab';
-import PlanVsActualTab from './PlanVsActualTab';
 import PrintDashboard from './print/PrintDashboard';
 import LotsTab from './print/LotsTab';
 import DesignsTab from './print/DesignsTab';
 import GroupsTab from './print/GroupsTab';
 import PrintPlanTab from './print/PrintPlanTab';
 import LineBalanceTab from './print/LineBalanceTab';
-import CapacityTab from './print/CapacityTab';
-import { TeamsTab, PartiesTab } from './print/TeamsPartiesTabs';
-import ReprintsTab from './print/ReprintsTab';
-import SettingsTab from './print/SettingsTab';
 
 const TABS = [
   ['Plan', [['dashboard', 'Dashboard'], ['lots', 'Lot register'], ['designs', 'Design register'], ['groups', 'Print groups'], ['plan', 'Daily print plan']]],
   ['Line', [['board', 'Machine board'], ['daily', 'Machine day sheet'], ['jobs', 'Line jobs'], ['line', 'Line balance']]],
-  ['Reports', [['capacity', 'Capacity'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual'], ['teams', 'Teams'], ['parties', 'Party pending'], ['reprints', 'Reprints']]],
-  ['Setup', [['machines', 'Line stages'], ['holidays', 'Holidays'], ['settings', 'Settings']]],
 ];
+const MOVED_REPORTS = ['capacity', 'utilisation', 'actual', 'teams', 'parties', 'reprints'];
+const MOVED_SETUP = ['machines', 'holidays', 'settings'];
 
 export default function PlannerPage() {
   const { user } = useAuth();
@@ -34,16 +26,16 @@ export default function PlannerPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'dashboard';
   const [machines, setMachines] = useState([]);
-  const [holidays, setHolidays] = useState([]);
   const [teams, setTeams] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadMachines = useCallback(async () => { setMachines((await api.get('/ppt/machines')).data); }, []);
-  const loadHolidays = useCallback(async () => { setHolidays((await api.get('/ppt/holidays')).data); }, []);
   const loadTeams = useCallback(async () => { setTeams((await api.get('/pp/settings')).data.teams.map(t => t.name)); }, []);
-  useEffect(() => { loadMachines(); loadHolidays(); loadTeams(); }, [loadMachines, loadHolidays, loadTeams]);
+  useEffect(() => { loadMachines(); loadTeams(); }, [loadMachines, loadTeams]);
   const bump = () => setRefreshKey(k => k + 1);
   const goTo = (t) => setParams({ tab: t }, { replace: true });
+  if (MOVED_REPORTS.includes(tab)) return <Navigate to={`/reports?tab=ppt-${tab}`} replace />;
+  if (MOVED_SETUP.includes(tab)) return <Navigate to={`/planner-setup?tab=${tab}`} replace />;
 
   return (
     <div className="space-y-5" data-testid="planner-page">
@@ -69,19 +61,10 @@ export default function PlannerPage() {
         <TabsContent value="groups"><GroupsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="plan"><PrintPlanTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="line"><LineBalanceTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="capacity"><CapacityTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="teams"><TeamsTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="parties"><PartiesTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="reprints"><ReprintsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="settings"><SettingsTab isAdmin={isAdmin} onChanged={() => { loadTeams(); loadMachines(); bump(); }} /></TabsContent>
 
         <TabsContent value="board"><PlanBoard machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="daily"><DailyPlan machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="jobs"><JobsList machines={machines} isAdmin={isAdmin} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="utilisation"><UtilisationTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="actual"><PlanVsActualTab refreshKey={refreshKey} /></TabsContent>
-        <TabsContent value="holidays"><HolidaysTab holidays={holidays} machines={machines} isAdmin={isAdmin} onChanged={() => { loadHolidays(); bump(); }} /></TabsContent>
-        <TabsContent value="machines"><MachinesTab machines={machines} isAdmin={isAdmin} onChanged={() => { loadMachines(); bump(); }} /></TabsContent>
       </Tabs>
     </div>
   );

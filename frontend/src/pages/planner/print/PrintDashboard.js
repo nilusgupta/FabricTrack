@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import api from '../../../lib/api';
 import { Kpi, n0, pct } from './ui';
 
-export default function PrintDashboard({ refreshKey, goTo }) {
+export default function PrintDashboard({ refreshKey }) {
+  const navigate = useNavigate();
   const [d, setD] = useState(null);
   useEffect(() => { api.get('/pp/dashboard').then(r => setD(r.data)); }, [refreshKey]);
   if (!d) return <div className="py-16 text-center text-sm text-zinc-400">Loading…</div>;
@@ -25,7 +27,7 @@ export default function PrintDashboard({ refreshKey, goTo }) {
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {d.teams.map(t => (
-          <button key={t.team} type="button" onClick={() => goTo('teams')} data-testid={`kpi-team-${t.team}`}
+          <button key={t.team} type="button" onClick={() => navigate('/reports?tab=ppt-teams')} data-testid={`kpi-team-${t.team}`}
             className="text-left border border-zinc-200 bg-white rounded-sm p-4 hover:border-zinc-400 transition-colors">
             <div className="text-[11px] uppercase tracking-wide text-zinc-500">{t.team} – printed this month</div>
             <div className="mt-1 text-xl font-bold tabular-nums">{n0(t.printed_month)} m</div>
