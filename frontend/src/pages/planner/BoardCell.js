@@ -1,3 +1,4 @@
+import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 import React, { useState } from 'react';
 import { loadTone } from './plannerUtils';
 
@@ -18,8 +19,9 @@ const Chip = ({ it, onOpen }) => (
     data-testid={`board-chip-${it.op_id}-${it.date}`}
     className={`border-l-2 border rounded-sm px-1.5 py-1 text-[10px] leading-tight cursor-grab active:cursor-grabbing hover:shadow-sm transition-shadow ${CHIP[it.status] || CHIP.planned}`}
   >
-    <div className="flex justify-between gap-1">
-      <span className="font-semibold text-zinc-800 truncate">{it.design_no}</span>
+    <div className="flex items-center justify-between gap-1">
+      {it.image_path && <div className="shrink-0" data-testid={`board-chip-thumb-${it.op_id}`}><EnquiryThumbnail imagePath={it.image_path} /></div>}
+      <span className="font-semibold text-zinc-800 truncate flex-1">{it.design_no}</span>
       {it.priority === 'high' && <span className="text-rose-600 font-bold">!</span>}
     </div>
     <div className="text-zinc-500 tabular-nums">{it.metres} m · {it.seq + 1}/{it.total_ops}</div>

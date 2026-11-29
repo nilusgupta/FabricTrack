@@ -270,6 +270,16 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             op["planned"] = planned
         return True
 
+    async def _fresh_images(jobs):
+        # Current enquiry image, so line jobs show what the enquiry shows today.
+        eids = list({j["enquiry_id"] for j in jobs if j.get("enquiry_id")})
+        if eids:
+            imgs = {e["id"]: e.get("image_path", "") for e in await db.enquiries.find({"id": {"$in": eids}}, {"_id": 0, "id": 1, "image_path": 1}).to_list(len(eids))}
+            for j in jobs:
+                if j.get("enquiry_id") in imgs:
+                    j["image_path"] = imgs[j["enquiry_id"]] or j.get("image_path", "")
+        return jobs
+
     async def _get_job(job_id):
         job = await db.ppt_jobs.find_one({"id": job_id}, {"_id": 0})
         if not job:
@@ -336,7 +346,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]
-        jobs = await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+        jobs = await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000))
         today = date.today()
         jobs = [_job_summary(j, today) for j in jobs]
         if enquiry_id:
@@ -706,7 +716,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def _allocations(d_from: date, d_to: date):
         f, t = d_from.isoformat(), d_to.isoformat()
         items = []
-        async for job in db.ppt_jobs.find({"ops.planned.date": {"$gte": f, "$lte": t}}, {"_id": 0}):
+        for job in await _fresh_images(await db.ppt_jobs.find({"ops.planned.date": {"$gte": f, "$lte": t}}, {"_id": 0}).to_list(5000)):
             for op in job["ops"]:
                 for p in op.get("planned", []):
                     if f <= p["date"] <= t:

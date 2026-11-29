@@ -1,3 +1,4 @@
+import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
@@ -29,7 +30,7 @@ const MachineBlock = ({ m, onOpen }) => {
             <button key={it.op_id} type="button" onClick={() => onOpen(it)} data-testid={`daily-item-${it.op_id}`}
               className="w-full text-left px-3 py-2 grid grid-cols-[1fr_auto] sm:grid-cols-[90px_1fr_110px_80px_90px] gap-x-3 gap-y-0.5 items-center text-xs hover:bg-amber-50/50 transition-colors">
               <span className="font-mono text-zinc-500">{it.job_no}</span>
-              <span className="min-w-0 truncate"><b className="text-zinc-800">{it.design_no}</b> <span className="text-zinc-500">· {it.customer_name || '—'} · {it.fabric_type || '—'}{it.colourways ? ` · ${it.colourways} cw` : ''}</span></span>
+              <span className="min-w-0 flex items-center gap-2">{it.image_path && <span className="shrink-0" data-testid={`daily-item-thumb-${it.op_id}`}><EnquiryThumbnail imagePath={it.image_path} /></span>}<span className="truncate"><b className="text-zinc-800">{it.design_no}</b> <span className="text-zinc-500">· {it.customer_name || '—'} · {it.fabric_type || '—'}{it.colourways ? ` · ${it.colourways} cw` : ''}</span></span></span>
               <span className="tabular-nums text-zinc-700">{it.metres} m today{it.actual_metres ? <span className="block text-[10px] text-zinc-400">stage actual {it.actual_metres} m</span> : ''}</span>
               <span className="text-zinc-500">Stage {it.seq + 1}/{it.total_ops}</span>
               <StatusPill status={it.status} />
