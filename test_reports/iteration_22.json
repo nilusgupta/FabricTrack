@@ -1,0 +1,15 @@
+{
+  "summary": "Read-only production load check of https://crm.ramanujgroup.com (DNS resolves to 13.200.152.247). Site loads: redirects to /login, title 'FabricTrack', login card renders with login-email-input, login-password-input, login-submit-button. No JS page errors, no failed/404 static asset requests; only network error is the expected 401 from /api/auth/me on unauthenticated boot. http:// returns 301 to https://crm.ramanujgroup.com/ (nginx/1.24.0). GET /api/auth/me returns 401 application/json {\"detail\":\"Not authenticated\"}. No login attempted, no data written.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [],
+  "action_items": [],
+  "critical_code_review_comments": ["Optional: nginx Server header exposes version (nginx/1.24.0 (Ubuntu)); consider server_tokens off."],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (skipped; /api/auth/me reachability verified 401)", "frontend": "100%"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Production at crm.ramanujgroup.com -> 13.200.152.247 is up. Read-only checks only; no prod credentials. Authenticated flows on prod were not tested.",
+  "rca of the issue": "Site down was due to EC2 public IP change; with Elastic IP 13.200.152.247 attached and DNS updated, site serves correctly."
+}
