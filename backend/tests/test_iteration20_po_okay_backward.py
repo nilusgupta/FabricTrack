@@ -88,7 +88,7 @@ class TestPoOkay:
         eid = new_enq(admin, st)
         assert admin.post(f"{PP}/po-okay/{eid}", json=body(grey_received=True)).status_code == 400
         assert admin.post(f"{PP}/po-okay/{eid}", json=body(width=0)).status_code == 422
-        assert admin.post(f"{PP}/po-okay/{eid}", json=body(order_qty=0)).status_code == 422
+        assert admin.post(f"{PP}/po-okay/{eid}", json=body(order_qty=0)).status_code in (400, 422)  # legacy body: order_qty 0 -> 400 since iter21
         assert admin.post(f"{PP}/po-okay/{eid}", json=body(delivery_date="2026-13-45")).status_code == 400
         assert admin.post(f"{PP}/po-okay/{eid}", json=body(grey_received=True, lot_id="nope")).status_code == 404
         assert admin.post(f"{PP}/po-okay/nonexistent", json=body()).status_code == 404

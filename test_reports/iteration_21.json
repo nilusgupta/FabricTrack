@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 21: tested multi-design PO okay, reversing a PO okay (removes all its designs and line jobs), and design thumbnails coming live from the linked enquiry on line jobs, the machine board and the machine day sheet. Backend: 6 new pytest tests, all passing. The iteration 19 and 20 regression tests also pass (14) after a one-line update to an outdated assertion in iteration 20. UI checked with Playwright: the PO okay dialog with several design rows, add/remove row, the running total, submit creating 2 designs plus 2 backward-planned line jobs in the enquiry Designs card, admin Reverse PO okay with its confirm prompt removing them and reopening the enquiry, and thumbnails on the Line jobs list row, board-chip-thumb-{op_id} and daily-item-thumb-{op_id}. No functional bugs found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/ppt/jobs/{job_id}", "issue": "Does not call _fresh_images, so a single-job fetch returns the stored image_path, which can be stale or empty, while the list, board and daily endpoints return the live enquiry image. Seen in testing: after the stored copy was blanked, this endpoint returned ''. JobDetailSheet uses the row from the list, so the UI is not affected today."},
+      {"endpoint": "POST /api/pp/po-okay/{id}/reverse", "issue": "Finds the PO's jobs only by design_id. If a user deleted one of the PO designs in the Design register first (delete_design sets the job's design_id to ''), its line job is left behind after reverse. Consider also matching on po_okay.job_ids."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "PO okay dialog / Machine board / Day sheet", "issues": ["The delivery date and board/day date pickers use the browser's native input type=date instead of the shadcn Calendar.", "Reverse PO okay uses window.confirm instead of a styled AlertDialog."]},
+      {"screen": "Line jobs list", "issue_note": "The thumbnail in JobsList has no wrapper data-testid (e.g. job-thumb-{id}), unlike the board and daily views.", "issues": ["Add data-testid for the jobs list thumbnail"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration21_multi_design_po_images.py", "/app/backend/tests/test_iteration20_po_okay_backward.py", "/app/test_reports/pytest/pytest_iter21.xml"],
+  "action_items": [
+    "Optional: run _fresh_images in GET /api/ppt/jobs/{job_id}",
+    "Optional: reverse_po_okay should also delete jobs listed in po_okay.job_ids",
+    "Optional: use a shadcn AlertDialog for Reverse PO okay and the shadcn Calendar for date fields; add a data-testid to the jobs list thumbnail"
+  ],
+  "critical_code_review_comments": [
+    "print_plan.py is over 1000 lines; consider splitting the po-okay routes into their own module",
+    "po_okay inserts the designs and then creates the jobs one at a time. If make_job fails partway, the enquiry is left closed with po_okay set but only some jobs created. Admin reverse still cleans it up because it matches on design_ids."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration21_multi_design_po_images.py", "/app/backend/tests/test_iteration20_po_okay_backward.py (order_qty=0 legacy assertion now accepts 400, since order_qty became ge=0 and an empty design list returns 400)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None kept. The TEST_ enquiries, PO okays, designs and jobs I created were reversed or deleted by id. Afterwards the DB has 0 TEST_ designs, jobs, enquiries, lots and templates. Enquiry #3 was not touched (still open). Enquiry #2 was only linked by temporary TEST_ jobs, which were deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The tests use enquiry #2 (id 7c742eb390d7dc5fc2d0b240, has an image) for the image checks; the image test blanks the stored ppt_jobs.image_path through pymongo to prove the image is taken live. UI testids: po-design-input-{i}, po-colour-input-{i}, po-qty-input-{i}, po-add-row, po-row-remove-{i}, po-total, po-okay-submit, reverse-po-okay-btn (native confirm), enquiry-design-row-{id}, enquiry-design-line-job-{id}, board-chip-thumb-{op_id}, daily-item-thumb-{op_id}, job-row-{id}."
+}
