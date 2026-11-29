@@ -19,6 +19,14 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
     try { const r = await api.post(`/ppt/jobs/${job.id}/reschedule`); toast.success(`Re-planned — finishes ${fmtDay(r.data.projected_end)}`); onChanged(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
   };
+  const replanBack = async () => {
+    try {
+      const r = await api.post(`/ppt/jobs/${job.id}/replan-backward`);
+      if (r.data.plan_mode === 'backward') toast.success(`Re-planned back from delivery — finishes ${fmtDay(r.data.projected_end)}`);
+      else toast.warning(`Can't fit before delivery — planned from today, finishes ${fmtDay(r.data.projected_end)} (late)`);
+      onChanged();
+    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+  };
   const remove = async () => {
     if (!window.confirm(`Delete ${job.job_no}?`)) return;
     await api.delete(`/ppt/jobs/${job.id}`); toast.success('Job deleted'); onClose(); onChanged();
@@ -65,8 +73,11 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
               </button>
             ))}
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" className="flex-1 rounded-sm" onClick={reschedule} data-testid="job-reschedule-btn"><RefreshCw className="w-4 h-4 mr-1.5" /> Re-plan {isRun ? 'later stages' : 'from today'}</Button>
+            {!isRun && job.due_date && job.status !== 'completed' && (
+              <Button variant="outline" className="flex-1 rounded-sm" onClick={replanBack} data-testid="job-replan-backward-btn"><RefreshCw className="w-4 h-4 mr-1.5 -scale-x-100" /> Re-plan back from delivery</Button>
+            )}
             {isAdmin && !isRun && <Button variant="outline" className="rounded-sm text-rose-600" onClick={remove} data-testid="job-delete-btn"><Trash2 className="w-4 h-4" /></Button>}
           </div>
         </div>

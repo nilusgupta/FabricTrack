@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../../../lib/api';
 import { Kpi, n0, pct } from './ui';
+import { GreyAlerts } from './GreyAlerts';
 
 export default function PrintDashboard({ refreshKey }) {
   const navigate = useNavigate();
@@ -11,6 +12,7 @@ export default function PrintDashboard({ refreshKey }) {
   const starving = d.days_ready < d.target_days;
   return (
     <div className="space-y-5" data-testid="pp-dashboard">
+      <GreyAlerts refreshKey={refreshKey} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi testId="kpi-days-ready" label="Days of ready work in front of printer" value={d.days_ready.toFixed(2)} tone={starving ? 'text-rose-600' : 'text-emerald-700'}
           hint={starving ? `Below target of ${d.target_days} – printer will run out. Chase approvals / files.` : `At or above target of ${d.target_days}.`} />

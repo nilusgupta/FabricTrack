@@ -483,6 +483,26 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 "job_no": job["job_no"] if job else "", "eta_date": job["projected_end"] if job else "",
                 "plan_mode": job.get("plan_mode", "") if job else "", "is_late": job["is_late"] if job else False}
 
+    @router.get("/grey-alerts")
+    async def grey_alerts(request: Request, days: int = 3):
+        # Awaiting-grey designs whose line job starts within `days` (or already should have).
+        await get_current_user(request)
+        today = date.today()
+        limit = (today + timedelta(days=days)).isoformat()
+        designs = {d["id"]: d for d in await db.pp_designs.find({"lot_id": ""}, {"_id": 0}).to_list(5000)}
+        out = []
+        async for j in db.ppt_jobs.find({"design_id": {"$in": list(designs)}}, {"_id": 0, "id": 1, "job_no": 1, "design_id": 1, "ops": 1, "due_date": 1}):
+            starts = [p["date"] for o in j["ops"] for p in o.get("planned", [])]
+            start = min(starts) if starts else ""
+            if start and start <= limit:
+                d = designs[j["design_id"]]
+                out.append({"design_id": d["id"], "design_no": d["design_no"], "colourway": d.get("colourway", ""), "party": d.get("party", ""),
+                            "quality": d.get("quality", ""), "order_meters": d["order_meters"], "po_no": d.get("po_no", ""),
+                            "enquiry_id": d.get("enquiry_id", ""), "enquiry_number": d.get("enquiry_number", ""),
+                            "job_id": j["id"], "job_no": j["job_no"], "start_date": start, "delivery_date": d.get("delivery_date") or j.get("due_date", ""),
+                            "days_to_start": (_d(start) - today).days})
+        return sorted(out, key=lambda r: r["start_date"])
+
     @router.post("/po-okay/{enquiry_id}/reverse")
     async def reverse_po_okay(enquiry_id: str, request: Request):
         # Admin undo of PO okay: remove its design + line job, clear PO, reopen the enquiry.

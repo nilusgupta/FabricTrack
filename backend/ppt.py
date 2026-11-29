@@ -242,14 +242,17 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             d -= timedelta(days=1)
         return None if remaining > 0 else sorted(out, key=lambda p: p["date"])
 
-    async def _schedule_backward(job) -> bool:
+    async def _schedule_backward(job, from_seq=0) -> bool:
         machines = {m["id"]: m for m in await _machines()}
         holidays = await _holiday_map()
-        loads = await _loads()
+        ops = job["ops"][from_seq:]
+        loads = await _loads({o["id"] for o in ops})
         floor = max(date.today(), _d(job["start_date"]))
+        if from_seq > 0 and _op_end(job["ops"][from_seq - 1]):
+            floor = max(floor, _op_end(job["ops"][from_seq - 1]) + _lead(machines, job["ops"][from_seq - 1]))
         latest = _d(job["due_date"])
         plans = []
-        for op in reversed(job["ops"]):
+        for op in reversed(ops):
             machine = machines.get(op["machine_id"])
             if not machine:
                 raise HTTPException(status_code=400, detail="Machine not found in route")
@@ -263,7 +266,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 loads[key] = loads.get(key, 0) + p["metres"]
             plans.append(planned)
             latest = _d(planned[0]["date"])
-        for op, planned in zip(reversed(job["ops"]), plans):
+        for op, planned in zip(reversed(ops), plans):
             op["planned"] = planned
         return True
 
@@ -428,6 +431,27 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def reschedule_job(job_id: str, request: Request):
         await get_current_user(request)
         return await _replan(await _get_job(job_id))
+
+    @router.post("/jobs/{job_id}/replan-backward")
+    async def replan_backward(job_id: str, request: Request):
+        await get_current_user(request)
+        job = await _get_job(job_id)
+        if job.get("source") == "print_run":
+            raise HTTPException(status_code=400, detail="Print-run jobs follow the daily print plan")
+        if not job.get("due_date"):
+            raise HTTPException(status_code=400, detail="Set a due date on the job first")
+        ops = job["ops"]
+        last_started = max((i for i, o in enumerate(ops) if o["status"] != "planned"), default=-1)
+        if last_started == len(ops) - 1:
+            raise HTTPException(status_code=400, detail="No planned stages left to re-plan")
+        if await _schedule_backward(job, last_started + 1):
+            job["plan_mode"] = "backward"
+            return await _save(job)
+        job["plan_mode"] = "backward_failed"
+        await _schedule(job, last_started + 1, max(date.today(), _d(job["start_date"]),
+                        (_op_end(ops[last_started]) + _lead({m["id"]: m for m in await _machines()}, ops[last_started]))
+                        if last_started >= 0 and _op_end(ops[last_started]) else date.today()))
+        return await _save(job)
 
     @router.delete("/jobs/{job_id}")
     async def delete_job(job_id: str, request: Request):
