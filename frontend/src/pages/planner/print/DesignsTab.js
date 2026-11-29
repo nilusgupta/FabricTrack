@@ -6,10 +6,11 @@ import { Button } from '../../../components/ui/button';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { AddDesignsDialog } from './AddDesignsDialog';
+import { SetLotCell } from './SetLotCell';
 import { JobFormDialog, designPrefill } from '../JobFormDialog';
 import { TH, TD, Box, Empty, Pill, n0, dday } from './ui';
 
-const FILTERS = ['', 'Ready', 'Waiting', 'Part printed', 'Printed', 'For line'];
+const FILTERS = ['', 'Ready', 'Waiting', 'Awaiting grey', 'Part printed', 'Printed', 'For line'];
 const FILTER_LABEL = { '': 'All', 'For line': 'Pending · no line job' };
 
 export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
@@ -49,7 +50,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
           <tbody>
             {rows.slice(0, limit).map(d => (
               <tr key={d.id} className="border-t border-zinc-100" data-testid={`design-row-${d.id}`}>
-                <td className={`${TD} font-mono`}>{d.lot_no}</td>
+                <td className={`${TD} font-mono`}>{d.lot_id ? d.lot_no : <SetLotCell design={d} onSaved={() => { load(); onChanged(); }} />}</td>
                 <td className={TD}><div className="flex items-center gap-1">
                   <input key={`${d.id}-e-${d.enquiry_number}`} type="number" min="1" placeholder="#" defaultValue={d.enquiry_number || ''} data-testid={`design-enquiry-${d.id}`}
                     onBlur={e => String(e.target.value) !== String(d.enquiry_number || '') && saveEnq(d, e.target.value)} className="w-16 h-7 border border-zinc-200 rounded-sm px-1.5 tabular-nums" />

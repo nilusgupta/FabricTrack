@@ -6,8 +6,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/ta
 import MachinesTab from './MachinesTab';
 import HolidaysTab from './HolidaysTab';
 import SettingsTab from './print/SettingsTab';
+import FabricStagesTab from './FabricStagesTab';
 
-const TABS = [['machines', 'Line stages'], ['holidays', 'Holidays'], ['settings', 'Settings']];
+const TABS = [['machines', 'Line stages'], ['fabric-stages', 'Fabric line stages'], ['holidays', 'Holidays'], ['settings', 'Settings']];
 
 export default function PlannerSetupPage() {
   const { user } = useAuth();
@@ -32,6 +33,7 @@ export default function PlannerSetupPage() {
           {TABS.map(([k, l]) => <TabsTrigger key={k} value={k} className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid={`planner-tab-${k}`}>{l}</TabsTrigger>)}
         </TabsList>
         <TabsContent value="machines"><MachinesTab machines={machines} isAdmin={isAdmin} onChanged={loadMachines} /></TabsContent>
+        <TabsContent value="fabric-stages"><FabricStagesTab machines={machines} isAdmin={isAdmin} /></TabsContent>
         <TabsContent value="holidays"><HolidaysTab holidays={holidays} machines={machines} isAdmin={isAdmin} onChanged={loadHolidays} /></TabsContent>
         <TabsContent value="settings"><SettingsTab isAdmin={isAdmin} onChanged={loadMachines} /></TabsContent>
       </Tabs>

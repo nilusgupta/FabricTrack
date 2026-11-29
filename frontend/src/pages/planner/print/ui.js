@@ -13,7 +13,7 @@ export const tomorrowISO = () => { const d = new Date(); d.setDate(d.getDate() +
 const STATUS_CLS = {
   Ready: 'bg-emerald-50 text-emerald-800 border-emerald-300', Waiting: 'bg-amber-50 text-amber-800 border-amber-300',
   'Part printed': 'bg-sky-50 text-sky-800 border-sky-300', Printed: 'bg-zinc-900 text-white border-zinc-900',
-  Dispatched: 'bg-zinc-100 text-zinc-500 border-zinc-300',
+  Dispatched: 'bg-zinc-100 text-zinc-500 border-zinc-300', 'Awaiting grey': 'bg-orange-50 text-orange-800 border-orange-300',
 };
 export const Pill = ({ v, testId }) => (
   <span data-testid={testId} className={`inline-flex px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide border rounded-sm ${STATUS_CLS[v] || 'bg-zinc-50 text-zinc-600 border-zinc-200'}`}>{v}</span>

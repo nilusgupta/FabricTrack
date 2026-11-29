@@ -48,6 +48,8 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
           </div>
           <div className="flex items-center gap-2">
             <StatusPill status={job.status} job testId="job-detail-status" />
+            {job.plan_mode === 'backward' && <span className="text-[10px] font-semibold text-sky-700 uppercase" data-testid="job-detail-backward">Planned back from delivery</span>}
+            {job.plan_mode === 'backward_failed' && <span className="text-[10px] font-semibold text-amber-700 uppercase" data-testid="job-detail-backward-failed">Didn't fit before delivery – planned from today</span>}
             {job.is_late && <span className="text-[10px] font-semibold text-rose-600 uppercase" data-testid="job-detail-late">Late vs due date</span>}
           </div>
           <div className="space-y-1.5">

@@ -43,6 +43,7 @@ class JobIn(BaseModel):
     remarks: str = ""
     enquiry_id: str = ""
     design_id: str = ""
+    plan_backward: bool = False
     route: List[str] = Field(min_length=1)
 
 
@@ -227,6 +228,45 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             prev_end = _op_end(op)
         return job
 
+    def _allocate_back(metres, machine, latest: date, floor: date, loads, holidays):
+        # Fill free capacity backwards from `latest`; None if it can't fit on/after `floor`.
+        out, remaining, d = [], metres, latest
+        cap = machine["daily_capacity"]
+        while remaining > 0 and d >= floor:
+            if not _is_closed(machine, d, holidays):
+                free = cap - loads.get((machine["id"], d.isoformat()), 0)
+                if free > 0:
+                    take = round(min(free, remaining), 2)
+                    out.append({"date": d.isoformat(), "metres": take})
+                    remaining = round(remaining - take, 2)
+            d -= timedelta(days=1)
+        return None if remaining > 0 else sorted(out, key=lambda p: p["date"])
+
+    async def _schedule_backward(job) -> bool:
+        machines = {m["id"]: m for m in await _machines()}
+        holidays = await _holiday_map()
+        loads = await _loads()
+        floor = max(date.today(), _d(job["start_date"]))
+        latest = _d(job["due_date"])
+        plans = []
+        for op in reversed(job["ops"]):
+            machine = machines.get(op["machine_id"])
+            if not machine:
+                raise HTTPException(status_code=400, detail="Machine not found in route")
+            if plans:
+                latest -= _lead(machines, op)
+            planned = _allocate_back(job["metres"], machine, latest, floor, loads, holidays)
+            if planned is None:
+                return False
+            for p in planned:
+                key = (machine["id"], p["date"])
+                loads[key] = loads.get(key, 0) + p["metres"]
+            plans.append(planned)
+            latest = _d(planned[0]["date"])
+        for op, planned in zip(reversed(job["ops"]), plans):
+            op["planned"] = planned
+        return True
+
     async def _get_job(job_id):
         job = await db.ppt_jobs.find_one({"id": job_id}, {"_id": 0})
         if not job:
@@ -348,7 +388,13 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                     for i, mid in enumerate(body.route)],
             "created_by": user.get("name", ""), "created_at": _now(),
         }
-        await _schedule(job)
+        if body.plan_backward and body.due_date:
+            job["plan_mode"] = "backward" if await _schedule_backward(job) else "backward_failed"
+            if job["plan_mode"] == "backward_failed":
+                job["start_date"] = max(_d(body.start_date), date.today()).isoformat()
+                await _schedule(job)
+        else:
+            await _schedule(job)
         counter = await db.counters.find_one_and_update(
             {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
         job["job_no"] = f"PPT-{counter['seq']:04d}"
@@ -767,4 +813,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     router.sync_run = sync_run
     router.make_job = make_job
     router.default_route = default_route
+
+    async def route_for_fabric(fabric):
+        f = (fabric or "").strip().lower()
+        tpls = await db.ppt_templates.find({}, {"_id": 0}).to_list(500)
+        active = {m["id"] for m in await _machines(active_only=True)}
+        t = next((t for t in tpls if (t.get("fabric_type") or "").strip().lower() == f and f), None) \
+            or next((t for t in tpls if t.get("fabric_type") and t["fabric_type"].strip().lower() in f), None)
+        route = [mid for mid in (t["route"] if t else []) if mid in active]
+        return (route, t["name"]) if route else (await default_route(), "")
+    router.route_for_fabric = route_for_fabric
     return router
