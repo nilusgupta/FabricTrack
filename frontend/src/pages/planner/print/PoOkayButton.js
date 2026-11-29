@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../../compo
 import { Button } from '../../../components/ui/button';
 import { Input } from '../../../components/ui/input';
 import { Label } from '../../../components/ui/label';
-import { BadgeCheck } from 'lucide-react';
+import { BadgeCheck, Undo2 } from 'lucide-react';
 import { n0 } from './ui';
 import { toast } from 'sonner';
 
@@ -49,7 +49,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
       setLots([...r.data].sort((a, b) => ((b.party || '').toLowerCase() === party) - ((a.party || '').toLowerCase() === party)));
     });
   }, [open, enquiry, stages]);
-  if (enquiry.status === 'closed') return null;
+  if (enquiry.status === 'closed' || enquiry.po_okay) return null;
   const set = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }));
   const lot = lots.find(l => l.id === f.lot_id);
   const pickLot = (e) => {
@@ -119,5 +119,21 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
         </DialogContent>
       </Dialog>
     </>
+  );
+};
+
+export const ReversePoButton = ({ enquiry, onDone }) => {
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!window.confirm(`Reverse PO okay for enquiry #${enquiry.enquiry_number}?\n\nThis deletes its design from the Design register and its line job, clears the PO and reopens the enquiry.`)) return;
+    setBusy(true);
+    try { await api.post(`/pp/po-okay/${enquiry.id}/reverse`); toast.success('PO okay reversed – enquiry reopened'); onDone(); }
+    catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Button variant="outline" size="sm" disabled={busy} onClick={run} className="border-rose-200 text-rose-700 hover:bg-rose-50" data-testid="reverse-po-okay-btn">
+      <Undo2 className="w-3 h-3 mr-1" /> Reverse PO okay
+    </Button>
   );
 };

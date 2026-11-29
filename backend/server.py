@@ -1201,6 +1201,8 @@ async def reopen_enquiry(enquiry_id: str, request: Request):
     existing = await db.enquiries.find_one({"id": enquiry_id})
     if not existing:
         raise HTTPException(status_code=404, detail="Enquiry not found")
+    if existing.get("po_okay"):
+        raise HTTPException(status_code=400, detail="PO okay is done – use Reverse PO okay to reopen")
     await db.enquiries.update_one({"id": enquiry_id}, {"$set": {"status": "open", "closed_at": None, "closed_by": None}})
     return {"message": "Enquiry reopened", "status": "open"}
 

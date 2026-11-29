@@ -434,9 +434,11 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     async def po_okay(enquiry_id: str, body: PoOkayIn, request: Request):
         # PO confirmed: save PO, move the design to the design register, auto-plan its line job backwards, close the enquiry.
         user = await get_current_user(request)
-        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "status": 1, "enquiry_number": 1, "image_path": 1, "customer_name": 1})
+        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "status": 1, "enquiry_number": 1, "image_path": 1, "customer_name": 1, "po_okay": 1})
         if not enq:
             raise HTTPException(status_code=404, detail="Enquiry not found")
+        if enq.get("po_okay"):
+            raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
         if enq.get("status") == "closed":
             raise HTTPException(status_code=400, detail="Enquiry is already closed")
         delivery = _d(body.delivery_date).isoformat()
@@ -444,6 +446,11 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             raise HTTPException(status_code=400, detail="Grey is received – pick the lot number")
         lot = await _lot(body.lot_id) if body.grey_received else None
         now, po_no = _now(), body.po_no.strip()
+        claim = await db.enquiries.update_one(
+            {"id": enquiry_id, "status": {"$ne": "closed"}, "po_okay": {"$exists": False}},
+            {"$set": {"po_okay": {"at": now, "by": user["_id"], "by_name": user.get("name", "")}}})
+        if not claim.modified_count:
+            raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
         party = lot["party"] if lot else enq.get("customer_name", "")
         design = {"id": secrets.token_hex(8), "lot_id": lot["id"] if lot else "", "design_no": body.design_no.strip(),
                   "colourway": body.colourway.strip(), "order_meters": body.order_qty, "printed_meters": 0, "print_date": "",
@@ -471,9 +478,40 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 priority="high" if lot and lot.get("priority") == "High" else "normal",
                 remarks=f"{'Lot ' + lot['lot_no'] if lot else 'Awaiting grey'} · PO {po_no}",
                 enquiry_id=enquiry_id, design_id=design["id"], plan_backward=True, route=route), user)
+        await db.enquiries.update_one({"id": enquiry_id}, {"$set": {"po_okay.design_id": design["id"], "po_okay.job_id": job["id"] if job else ""}})
         return {"design": design, "lot_no": lot["lot_no"] if lot else "", "status": "closed", "route_name": route_name,
                 "job_no": job["job_no"] if job else "", "eta_date": job["projected_end"] if job else "",
                 "plan_mode": job.get("plan_mode", "") if job else "", "is_late": job["is_late"] if job else False}
+
+    @router.post("/po-okay/{enquiry_id}/reverse")
+    async def reverse_po_okay(enquiry_id: str, request: Request):
+        # Admin undo of PO okay: remove its design + line job, clear PO, reopen the enquiry.
+        user = await require_admin(request)
+        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "po_okay": 1, "po_no": 1})
+        if not enq:
+            raise HTTPException(status_code=404, detail="Enquiry not found")
+        po = enq.get("po_okay")
+        if not po:
+            raise HTTPException(status_code=400, detail="No PO okay to reverse")
+        design = await db.pp_designs.find_one({"id": po.get("design_id", "")}, {"_id": 0}) if po.get("design_id") else None
+        if design and design.get("printed_meters", 0) > 0:
+            raise HTTPException(status_code=400, detail="Design is already printed – update the print entries first")
+        job = await db.ppt_jobs.find_one({"design_id": design["id"]}, {"_id": 0, "id": 1, "ops": 1}) if design else None
+        if job and any(o["status"] != "planned" or o.get("actual_metres", 0) > 0 for o in job["ops"]):
+            raise HTTPException(status_code=400, detail="Line job has started – reverse its progress first")
+        if job:
+            await db.ppt_jobs.delete_one({"id": job["id"]})
+        if design:
+            await db.pp_designs.delete_one({"id": design["id"]})
+        now = _now()
+        await db.enquiries.update_one({"id": enquiry_id}, {
+            "$set": {"status": "open", "closed_at": None, "closed_by": None, "po_no": "", "updated_at": now},
+            "$unset": {k: "" for k in ["po_okay", "po_meters", "po_width", "po_gsm", "po_quality", "grey_received"]}})
+        await db.enquiry_history.insert_one({
+            "id": secrets.token_hex(12), "enquiry_id": enquiry_id, "stage_id": "", "type": "status_change",
+            "old_value": "closed", "new_value": "open", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
+            "changed_at": now, "notes": f"PO {enq.get('po_no', '')} okay reversed by admin – design and line job removed"})
+        return {"ok": True, "status": "open"}
 
     @router.post("/designs/bulk")
     async def bulk_designs(body: BulkDesigns, request: Request):

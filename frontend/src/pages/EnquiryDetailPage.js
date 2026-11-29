@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { SendToPlanButton, useEnquiryJobs } from './planner/SendToPlanButton';
 import { PrintProgressCard } from './planner/PrintProgressCard';
 import { EnquiryDesignsCard } from './planner/print/EnquiryDesignsCard';
-import { PoOkayButton } from './planner/print/PoOkayButton';
+import { PoOkayButton, ReversePoButton } from './planner/print/PoOkayButton';
 import { ShareProgressButton } from './planner/ShareProgressButton';
 
 function VoiceNotePlayer({ storagePath }) {
@@ -313,7 +313,7 @@ export default function EnquiryDetailPage() {
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 truncate">{enquiry.customer_name}</h1>
             {enquiry.enquiry_number && <Badge className="rounded-sm text-xs bg-zinc-100 text-zinc-600 font-mono shrink-0">#{enquiry.enquiry_number}</Badge>}
             {enquiry.status === 'closed' ? (
-              <Badge className="rounded-sm text-xs bg-green-100 text-green-700 border border-green-200 shrink-0" data-testid="enquiry-status-badge">Closed</Badge>
+              <Badge className="rounded-sm text-xs bg-green-100 text-green-700 border border-green-200 shrink-0" data-testid="enquiry-status-badge">{enquiry.po_okay ? 'Closed · PO okay' : 'Closed'}</Badge>
             ) : (
               <Badge className="rounded-sm text-xs bg-blue-50 text-blue-600 border border-blue-200 shrink-0" data-testid="enquiry-status-badge">Open</Badge>
             )}
@@ -329,7 +329,8 @@ export default function EnquiryDetailPage() {
               <XCircle className="w-3 h-3 mr-1" /> Close
             </Button>
           )}
-          {user?.role === 'admin' && enquiry.status === 'closed' && (
+          {user?.role === 'admin' && enquiry.po_okay && <ReversePoButton enquiry={enquiry} onDone={() => { fetchData(); setDesignsKey(k => k + 1); reloadPptJobs(); }} />}
+          {user?.role === 'admin' && enquiry.status === 'closed' && !enquiry.po_okay && (
             <Button variant="outline" size="sm" onClick={async () => { try { await api.put(`/enquiries/${id}/reopen`); toast.success('Enquiry reopened'); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); } }} data-testid="reopen-enquiry-button" className="border-green-200 text-green-700 hover:bg-green-50">
               <CheckCircle2 className="w-3 h-3 mr-1" /> Reopen
             </Button>
