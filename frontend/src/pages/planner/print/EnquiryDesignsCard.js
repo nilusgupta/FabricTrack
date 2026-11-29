@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 import api from '../../../lib/api';
 import { Card, CardContent, CardHeader, CardTitle } from '../../../components/ui/card';
 import { Button } from '../../../components/ui/button';
@@ -36,7 +37,7 @@ export const EnquiryDesignsCard = ({ enquiry, onChanged }) => {
                 {rows.map(d => (
                   <tr key={d.id} className="border-t border-zinc-100" data-testid={`enquiry-design-row-${d.id}`}>
                     <td className={`${TD} font-mono`}><Link to={`/planner?tab=lots&lot=${d.lot_id}`} className="hover:underline">{d.lot_no}</Link></td>
-                    <td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
+                    <td className={`${TD} font-semibold`}><div className="flex items-center gap-2" data-testid={`design-image-cell-${d.id}`}>{d.image_path && <div className="shrink-0"><EnquiryThumbnail imagePath={d.image_path} /></div>}<span>{d.design_no}</span></div></td><td className={TD}>{d.colourway || '—'}</td>
                     <td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td>
                     <td className={`${TD} tabular-nums`} data-testid={`enquiry-design-printed-${d.id}`}>{n0(d.printed_meters || 0)}</td>
                     <td className={`${TD} tabular-nums font-semibold`} data-testid={`enquiry-design-balance-${d.id}`}>{n0(d.balance)}</td>

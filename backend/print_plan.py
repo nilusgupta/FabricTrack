@@ -388,9 +388,12 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         if enquiry_id:
             views = [v for v in views if v.get("enquiry_id") == enquiry_id]
         jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "job_no": 1, "design_id": 1}).to_list(30000)}
+        eids = list({v["enquiry_id"] for v in views if v.get("enquiry_id")})
+        imgs = {e["id"]: e.get("image_path", "") for e in await db.enquiries.find({"id": {"$in": eids}}, {"_id": 0, "id": 1, "image_path": 1}).to_list(len(eids) or 1)}
         for v in views:
             j = jobs.get(v["id"])
             v["line_job_id"], v["line_job_no"] = (j["id"], j["job_no"]) if j else ("", "")
+            v["image_path"] = imgs.get(v.get("enquiry_id"), "") or v.get("image_path", "")
         if for_line:
             views = [v for v in views if v["status"] != "Printed" and not v["line_job_id"]]
         if lot_id:

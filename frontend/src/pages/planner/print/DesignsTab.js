@@ -4,6 +4,7 @@ import { Input } from '../../../components/ui/input';
 import { Plus, Search } from 'lucide-react';
 import { Button } from '../../../components/ui/button';
 import { Link } from 'react-router-dom';
+import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 import { toast } from 'sonner';
 import { AddDesignsDialog } from './AddDesignsDialog';
 import { SetLotCell } from './SetLotCell';
@@ -56,7 +57,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
                     onBlur={e => String(e.target.value) !== String(d.enquiry_number || '') && saveEnq(d, e.target.value)} className="w-16 h-7 border border-zinc-200 rounded-sm px-1.5 tabular-nums" />
                   {d.enquiry_id && <Link to={`/enquiries/${d.enquiry_id}`} className="text-[11px] underline text-zinc-500" data-testid={`design-enquiry-link-${d.id}`}>open</Link>}
                 </div></td>
-                <td className={`${TD} font-semibold`}>{d.design_no}</td><td className={TD}>{d.colourway || '—'}</td>
+                <td className={`${TD} font-semibold`}><div className="flex items-center gap-2" data-testid={`design-image-cell-${d.id}`}>{d.image_path && <div className="shrink-0"><EnquiryThumbnail imagePath={d.image_path} /></div>}<span>{d.design_no}</span></div></td><td className={TD}>{d.colourway || '—'}</td>
                 <td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td><td className={`${TD} max-w-[140px] truncate`}>{d.party}</td><td className={TD}>{d.quality}</td>
                 <td className={TD}>{d.width}</td><td className={TD}>{d.pt_method}</td><td className={TD}>{dday(d.delivery_date)}</td><td className={TD}>{d.priority}</td>
                 <td className={`${TD} font-bold ${d.lot_ready ? 'text-emerald-700' : 'text-zinc-400'}`}>{d.lot_ready ? 'READY' : 'NO'}</td>
