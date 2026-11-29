@@ -95,8 +95,10 @@ const TemplatePicker = ({ templates, value, onPick }) => (
   </select>
 );
 
-export const JobFormDialog = ({ open, machines, templates = [], prefill = null, onClose, onSaved }) => {
+export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved }) => {
   const [form, setForm] = useState(blank(machines));
+  const [templates, setTemplates] = useState([]);
+  useEffect(() => { if (open) api.get('/ppt/templates').then(r => setTemplates(r.data)); }, [open]);
   const [tplId, setTplId] = useState('');
   const [auto, setAuto] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -113,9 +115,9 @@ export const JobFormDialog = ({ open, machines, templates = [], prefill = null, 
     const t = matchTemplate(templates, form.fabric_type);
     if ((t?.id || '') === tplId) return;
     applyTemplate(t, true);
-    if (t) toast.message(`Using saved route "${t.name}" for ${form.fabric_type}`);
+    if (t) toast.message(`Using fabric line stages "${t.name}" for ${form.fabric_type}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.fabric_type, open]);
+  }, [form.fabric_type, open, templates]);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const pickEnquiry = (e) => setForm(f => ({ ...f, enquiry_id: e.id, customer_name: e.customer_name || f.customer_name, fabric_type: e.fabric_type || f.fabric_type, design_no: f.design_no || e.style_no || '' }));

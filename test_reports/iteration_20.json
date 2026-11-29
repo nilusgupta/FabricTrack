@@ -1,0 +1,41 @@
+{
+  "summary": "Tested PO okay (grey rec yes/no, backward planning, backward_failed fallback), fabric line stages master, set-lot-later for awaiting-grey designs, and the job detail badges (backend and UI). Backend: 7 new tests in test_iteration20_po_okay_backward.py plus the iteration13-19 regression suite, 113/113 pass. UI: PO okay dialog, Fabric line stages tab, the Design register 'Awaiting grey' filter with Set lot, and both job-detail badges all work. One bug: the New line job dialog never auto-uses the fabric line stages master. No toast appears and the default 6-stage route stays, because none of the JobFormDialog callers pass the `templates` prop.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/pp/po-okay/{id}", "issue": "Not atomic: the design is inserted and the enquiry closed before make_job runs. If make_job raises (e.g. 'Machine not found in route'), the enquiry stays closed with no line job. Two concurrent submits can also both pass the status check, because there is no conditional update on status != closed."},
+      {"endpoint": "PUT /api/pp/designs/{id} (lot_id)", "issue": "Once a lot is set, design_view overwrites the PO quality/width/delivery_date with the lot's values. The PO delivery date is lost from the register view. The linked line job keeps its remarks 'Awaiting grey · PO ...', and its fabric/due date are not updated."},
+      {"endpoint": "POST/PUT /api/ppt/templates", "issue": "fabric_type is not unique, so two templates for the same fabric can be created via the API (the UI hides used fabrics) and route_for_fabric picks whichever comes first. The substring fallback ('cotton' matches 'cotton drill') is ambiguous. Create and update only need get_current_user, while delete needs admin."},
+      {"endpoint": "POST /api/pp/po-okay/{id}", "issue": "Only sets the enquiry's grey_received. The existing enquiry 'Fabric received' field (fabric_received) stays 'no' even when grey_received=true."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "JobFormDialog (New line job / + Line job from Design register / Enquiry designs card)", "issue": "Typing a fabric that matches a fabric line stages master (e.g. 'Cotton Drill' with a saved master) does not auto-apply the route: no 'Using saved route' toast, no job-template-auto-hint, and the route stays at the default 6 stages. Cause: JobsList.js:76, DesignsTab.js:77 and EnquiryDesignsCard.js:59 render <JobFormDialog> without the `templates` prop, so it defaults to [] and matchTemplate never matches. The template select is empty for the same reason.", "selector": "[data-testid='job-fabric-input']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "PO okay dialog / New line job", "issues": ["Delivery date uses the browser's native date picker (input type=date) instead of the shadcn Calendar"]},
+      {"screen": "Design register table", "issues": ["At 1920px the table scrolls sideways and the Line job column is cut off ('PPT-0…')"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration20_po_okay_backward.py", "/app/backend/tests/ui20_setup.py", "/app/test_reports/pytest/pytest_iter20.xml"],
+  "action_items": [
+    "HIGH: pass templates to JobFormDialog. Either load /ppt/templates inside JobFormDialog when it opens, or pass the templates prop from JobsList, DesignsTab and EnquiryDesignsCard, so typing a fabric auto-uses the fabric line stages master.",
+    "Make po_okay safer: close the enquiry with a conditional update (status != closed), and build the job before committing, or roll back on failure.",
+    "Consider enforcing a unique fabric_type in templates, and making template create/update admin-only to match delete.",
+    "Optional: when a lot is set on an awaiting-grey design, keep the PO delivery date and update the line job remarks."
+  ],
+  "critical_code_review_comments": [
+    "print_plan.py po_okay: the closed check and the update are not atomic (race condition), and there are side effects before make_job.",
+    "ppt.py _schedule_backward: lead-time handling mirrors the forward _schedule (the earlier stage must end at least `lead` days before the later stage starts). Verified in tests: gaps >= lead, last stage <= delivery, start >= today.",
+    "ppt.py route_for_fabric: substring match `t.fabric_type in f` can choose the wrong template when fabric names overlap.",
+    "Any later _replan (Re-plan from today, op status changes) replans the job forwards, so the backward plan is not preserved. Acceptable, but users should know."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration20_po_okay_backward.py", "/app/backend/tests/ui20_setup.py"],
+  "success_rate": {"backend": "100% (113/113)", "frontend": "88% (7/8 flows; New line job fabric auto-route failed)"},
+  "seed_data_creation": "No seed data. Each test created its own TEST_ enquiries, lots, designs, jobs and a template, and deleted them by id afterwards. Searches for TEST_ designs and jobs return [], and the templates list is back to [].",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run tests/test_iteration1[3-9]*.py and test_iteration20*.py with REACT_APP_BACKEND_URL exported. ui20_setup.py setup|cleanup creates a TEST enquiry (Cotton Drill) and a lot for UI testing, and records the ids in /tmp/ui20.json. Add template ids to that file's 'tpls' key so cleanup removes them. Machines have capacities of 20k-100k m/day and lead_time 1 by default. The default route has 6 stages, so a delivery date 1 day out with 9000 m gives backward_failed. To retest the JobFormDialog fix: create a fabric line stages master for 'Cotton Drill', open new-job-btn, fill job-fabric-input='Cotton Drill', and expect the 'Using saved route' toast plus job-template-auto-hint."
+}
