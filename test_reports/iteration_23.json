@@ -1,0 +1,36 @@
+{
+  "summary": "Bug fix 'Template name already exists' when editing Fabric line stages: REPRODUCED the legacy state (template A {name:'TEST Cotton route', fabric_type:'TEST Cotton'} and B {name:'TEST Cotton', fabric_type:''}, both seeded directly into mongo because the new POST already replaces the old row, so the API can no longer create this state) and VERIFIED THE FIX. In the UI, edit -> remove stage + add Stenter -> save gives the success toast with no red error, and the list shows one 'TEST Cotton' chip with the new stages (Singeing -> Stenter); row B was removed. Multi-select works: ticking 2 fabrics gives one grouped row with 2 chips; unticking one in edit leaves one chip; delete group (confirm) removes it. Ticking a fabric owned by another row shows 'has stages – will be replaced' and saving moves it into the group with no error. API: same-fabric PUT/POST (case-insensitive) -> 200 and the other row is removed; PUT unknown id -> 404 with no side effect; route [] -> 422 (detail is an array); bad machine id -> 400 with no side effect; blank name -> 400; other fabrics are not touched. Backend 20/20 passed (8 new + 12 iteration14 regression). No JS page errors. Live site crm.ramanujgroup.com was not touched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT /api/ppt/templates", "issue": "Non-admin users can create/update templates (get_current_user only). With the new replace behaviour, a non-admin can now indirectly delete other rows for the same fabric, while DELETE requires admin. The permissions are inconsistent; consider require_admin."},
+      {"endpoint": "_drop_same_fabric", "issue": "Matches on name OR fabric_type, so a row named 'Cotton' whose fabric_type is 'Polyester' is deleted when 'Cotton' is saved. This is an unlikely edge case, but it silently deletes data."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "FabricStagesTab legacy duplicate rows", "issue": "Before the first save, a fabric with 2 legacy rows shows 2 identical 'TEST Cotton' chips. The edit dialog says '2 fabric(s) selected' and the success toast says 'saved for 2 fabric(s)' although there is only one fabric. Dedupe form.fabrics by key() in edit().", "selector": "[data-testid=fabric-stages-selected-count]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Fabric line stages", "issues": ["Deleting a group shows no success toast (other actions do)", "The multi-fabric save loop is not atomic: if one call fails part-way, the group is left half-saved (it reloads the list, which is acceptable)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration23_fabric_stages_replace.py", "/app/backend/tests/test_iteration14_holidays_templates_util.py", "/app/test_reports/pytest/iteration23.xml"],
+  "action_items": [
+    "Optional: dedupe fabrics in FabricStagesTab edit() so the legacy duplicates show one chip and the count is correct",
+    "Optional: make POST/PUT /api/ppt/templates admin-only to match DELETE",
+    "Optional: add a success toast on group delete"
+  ],
+  "critical_code_review_comments": [
+    "TemplatesTab.js is no longer imported anywhere (dead code). If it is revived, the replace-by-fabric_type rule would delete other named routes that share a fabric.",
+    "_drop_same_fabric scans every template (up to 1000) on each save. This is fine at the current scale; a $or query with case-insensitive regex/collation would be cleaner."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration23_fabric_stages_replace.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Temporary TESTUI_a..d / TESTa_/TESTb_ templates were inserted into ppt_templates for the legacy repro and deleted by id. ppt_templates is empty again, as it was before testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Preview machines: 9 in /api/ppt/machines; ppt_templates was empty before and after testing. Legacy collision rows can only be created via direct mongo insert (POST now replaces). Checkbox testids: fabric-stages-check-<lowercase-hyphenated fabric>. The group row/edit/delete testids use the id of the first item in the group (sorted by name).",
+  "rca of the issue": "The old code enforced unique template names. The edit screen sends name=fabric_type=<fabric>, and that name collided with a legacy row (a different id) whose name equals the fabric. The fix deletes the other same-fabric rows (case-insensitive) before insert/update, so the error no longer happens. Verified in UI and API."
+}
