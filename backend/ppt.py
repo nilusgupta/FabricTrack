@@ -547,7 +547,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def _check_machine_ids(ids):
         if ids and await db.ppt_machines.count_documents({"id": {"$in": list(set(ids))}}) != len(set(ids)):
-            raise HTTPException(status_code=400, detail="Unknown machine in selection")
+            raise HTTPException(status_code=400, detail="A selected line stage no longer exists – remove it and save again")
+
+    async def _drop_same_fabric(body: TemplateIn, keep_id=""):
+        # One set of line stages per fabric: older rows for the same fabric/name are replaced.
+        keys = {k.strip().lower() for k in (body.name, body.fabric_type) if k and k.strip()}
+        for t in await db.ppt_templates.find({"id": {"$ne": keep_id}}, {"_id": 0, "id": 1, "name": 1, "fabric_type": 1}).to_list(1000):
+            if {k.strip().lower() for k in (t.get("name"), t.get("fabric_type")) if k and k.strip()} & keys:
+                await db.ppt_templates.delete_one({"id": t["id"]})
 
     def _clean_template(body: TemplateIn):
         body.name = body.name.strip()
@@ -611,8 +618,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         user = await get_current_user(request)
         _clean_template(body)
         await _check_machine_ids(body.route)
-        if await db.ppt_templates.find_one({"name": body.name}):
-            raise HTTPException(status_code=400, detail="Template name already exists")
+        await _drop_same_fabric(body)
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_by": user.get("name", ""), "created_at": _now()}
         await db.ppt_templates.insert_one(doc)
         doc.pop("_id", None)
@@ -623,8 +629,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await get_current_user(request)
         _clean_template(body)
         await _check_machine_ids(body.route)
-        if await db.ppt_templates.find_one({"name": body.name, "id": {"$ne": tpl_id}}):
-            raise HTTPException(status_code=400, detail="Template name already exists")
+        if not await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 1}):
+            raise HTTPException(status_code=404, detail="Template not found")
+        await _drop_same_fabric(body, tpl_id)
         res = await db.ppt_templates.update_one({"id": tpl_id}, {"$set": body.model_dump()})
         if not res.matched_count:
             raise HTTPException(status_code=404, detail="Template not found")

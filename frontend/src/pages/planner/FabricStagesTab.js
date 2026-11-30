@@ -66,7 +66,10 @@ export default function FabricStagesTab({ machines, isAdmin }) {
       }
       for (const t of form.original) if (!chosen.has(key(t.fabric_type || t.name))) await api.delete(`/ppt/templates/${t.id}`);
       toast.success(`Line stages saved for ${form.fabrics.length} fabric(s)`); setForm(null); load();
-    } catch (err) { toast.error(err.response?.data?.detail || 'Failed to save'); load(); }
+    } catch (err) {
+      const d = err.response?.data?.detail;
+      toast.error(Array.isArray(d) ? d.map(x => x.msg).join(', ') : d || 'Failed to save'); load();
+    }
     finally { setBusy(false); }
   };
   const remove = async (g) => {
@@ -74,7 +77,11 @@ export default function FabricStagesTab({ machines, isAdmin }) {
     for (const t of g.items) await api.delete(`/ppt/templates/${t.id}`);
     load();
   };
-  const edit = (g) => setForm({ route: g.route, fabrics: g.items.map(t => t.fabric_type || t.name), original: g.items });
+  const edit = (g) => {
+    const route = g.route.filter(id => byId[id]);
+    if (route.length < g.route.length) toast.warning('Removed stages that no longer exist – check the order and save');
+    setForm({ route, fabrics: g.items.map(t => t.fabric_type || t.name), original: g.items });
+  };
   const visibleOwner = form ? Object.fromEntries(Object.entries(owner).filter(([, t]) => !form.original.some(o => o.id === t.id))) : {};
 
   return (

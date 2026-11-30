@@ -187,14 +187,17 @@ class TestTemplates:
         st["templates"].append(t["id"])
         assert t["route"] == [m1["id"], m2["id"]] and "_id" not in t
         assert any(x["id"] == t["id"] for x in admin.get(f"{API}/templates").json())
-        assert admin.post(f"{API}/templates", json=body).status_code == 400
         assert admin.post(f"{API}/templates", json={**body, "name": f"TEST_e_{TAG}", "route": []}).status_code == 422
         u = user.put(f"{API}/templates/{t['id']}", json={**body, "route": [m2["id"]], "quality": "40s"})
         assert u.status_code == 200 and u.json()["route"] == [m2["id"]] and u.json()["quality"] == "40s"
         assert admin.put(f"{API}/templates/nonexistent", json={**body, "name": f"TEST_zz_{TAG}"}).status_code == 404
+        # Same fabric saved again replaces the older row (one set of line stages per fabric).
         r2 = admin.post(f"{API}/templates", json={**body, "name": f"TEST_tpl2_{TAG}"})
+        assert r2.status_code == 200
         st["templates"].append(r2.json()["id"])
-        assert admin.put(f"{API}/templates/{t['id']}", json={**body, "name": f"TEST_tpl2_{TAG}"}).status_code == 400
+        ids = [x["id"] for x in admin.get(f"{API}/templates").json()]
+        assert r2.json()["id"] in ids and t["id"] not in ids
+        t = r2.json()
         assert user.delete(f"{API}/templates/{t['id']}").status_code in (401, 403)
         assert admin.delete(f"{API}/templates/{t['id']}").status_code == 200
         assert all(x["id"] != t["id"] for x in admin.get(f"{API}/templates").json())
