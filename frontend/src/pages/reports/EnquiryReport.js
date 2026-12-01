@@ -257,16 +257,18 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
     navigate(`/enquiries/${id}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
   };
   useEffect(() => {
-    if (!data) return;
+    // wait for stages too: they set table width + stage-filter block height (else scroll gets clamped)
+    if (!data || !stages.length) return;
     const raw = sessionStorage.getItem(REPORT_SCROLL_KEY);
     if (!raw) return;
     sessionStorage.removeItem(REPORT_SCROLL_KEY);
     const { y = 0, top = 0, left = 0 } = JSON.parse(raw);
     requestAnimationFrame(() => {
-      window.scrollTo(0, y);
-      if (tableRef.current) { tableRef.current.scrollTop = top; tableRef.current.scrollLeft = left; }
+      // 'instant' — global `scroll-behavior: smooth` makes the 2nd smooth scroll cancel the 1st (scrollTop was lost)
+      window.scrollTo({ top: y, behavior: 'instant' });
+      if (tableRef.current) tableRef.current.scrollTo({ top, left, behavior: 'instant' });
     });
-  }, [data]);
+  }, [data, stages.length]);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
