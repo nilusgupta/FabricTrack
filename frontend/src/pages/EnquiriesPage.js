@@ -1,4 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+
+const LIST_KEY = 'enq-list-state';
+const SCROLL_KEY = 'enq-list-scroll';
+const saved = () => { try { return JSON.parse(sessionStorage.getItem(LIST_KEY)) || {}; } catch { return {}; } };
 import { useNavigate } from 'react-router-dom';
 import api from '../lib/api';
 import { Button } from '../components/ui/button';
@@ -22,10 +26,11 @@ export default function EnquiriesPage() {
   const [fabricTypes, setFabricTypes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [search, setSearch] = useState('');
-  const [filterDept, setFilterDept] = useState('');
-  const [filterStatus, setFilterStatus] = useState('open');
-  const [page, setPage] = useState(1);
+  const [init] = useState(saved);
+  const [search, setSearch] = useState(init.search ?? '');
+  const [filterDept, setFilterDept] = useState(init.filterDept ?? '');
+  const [filterStatus, setFilterStatus] = useState(init.filterStatus ?? 'open');
+  const [page, setPage] = useState(init.page ?? 1);
   const [pageSize] = useState(20);
   const [totalCount, setTotalCount] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
@@ -33,7 +38,7 @@ export default function EnquiriesPage() {
   // current page has a value for it. When false (the default), we hide empty
   // stage columns to reduce the DOM size of the table from ~700 cells to
   // ~100-200, which makes scroll/hover feel instant.
-  const [showAllStages, setShowAllStages] = useState(false);
+  const [showAllStages, setShowAllStages] = useState(init.showAllStages ?? false);
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
@@ -77,8 +82,28 @@ export default function EnquiriesPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // Reset to page 1 when filters change
-  useEffect(() => { setPage(1); }, [search, filterDept, filterStatus]);
+  // Reset to page 1 when filters change (not on first load, so a restored page survives)
+  const firstFilterRun = useRef(true);
+  useEffect(() => {
+    if (firstFilterRun.current) { firstFilterRun.current = false; return; }
+    setPage(1);
+  }, [search, filterDept, filterStatus]);
+  useEffect(() => {
+    sessionStorage.setItem(LIST_KEY, JSON.stringify({ search, filterDept, filterStatus, page, showAllStages }));
+  }, [search, filterDept, filterStatus, page, showAllStages]);
+  const tableRef = useRef(null);
+  const openEnquiry = (enqId) => {
+    sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ y: window.scrollY, x: tableRef.current?.scrollLeft || 0, id: enqId }));
+    navigate(`/enquiries/${enqId}`);
+  };
+  useEffect(() => {
+    if (loading) return;
+    const raw = sessionStorage.getItem(SCROLL_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(SCROLL_KEY);
+    const { y = 0, x = 0 } = JSON.parse(raw);
+    requestAnimationFrame(() => { window.scrollTo(0, y); if (tableRef.current) tableRef.current.scrollLeft = x; });
+  }, [loading]);
 
   const stageMap = {};
   stages.forEach(s => { stageMap[s.id] = s; });
@@ -439,7 +464,7 @@ export default function EnquiriesPage() {
         ) : enquiries.length === 0 ? (
           <div className="text-center py-12 text-zinc-400 text-sm">No enquiries found.</div>
         ) : enquiries.map((enq, idx) => (
-          <Card key={enq.id} className="bg-white border-zinc-200 rounded-sm cursor-pointer hover:shadow-sm transition-shadow" onClick={() => navigate(`/enquiries/${enq.id}`)} data-testid={`enquiry-card-${enq.id}`}>
+          <Card key={enq.id} className="bg-white border-zinc-200 rounded-sm cursor-pointer hover:shadow-sm transition-shadow" onClick={() => openEnquiry(enq.id)} data-testid={`enquiry-card-${enq.id}`}>
             <CardContent className="p-3">
               <div className="flex items-start gap-3">
                 {enq.image_path ? <EnquiryThumbnail imagePath={enq.image_path} /> : <div className="w-10 h-10 bg-zinc-100 rounded-sm flex items-center justify-center text-zinc-300 text-xs shrink-0">No img</div>}
@@ -504,7 +529,7 @@ export default function EnquiriesPage() {
             </button>
           </div>
         )}
-        <div className="overflow-x-scroll" data-testid="enquiries-table" style={{ scrollbarGutter: 'stable' }}>
+        <div ref={tableRef} className="overflow-x-scroll" data-testid="enquiries-table" style={{ scrollbarGutter: 'stable' }}>
           <table className="caption-bottom text-sm border-collapse" style={{ tableLayout: 'fixed', width: `${50 + 48 + 110 + 130 + 110 + visibleStages.length * 180 + 400}px` }}>
             <thead>
               <tr className="border-b bg-zinc-50">
@@ -543,7 +568,7 @@ export default function EnquiriesPage() {
                     page={page}
                     pageSize={pageSize}
                     idx={idx}
-                    onClick={() => navigate(`/enquiries/${enq.id}`)}
+                    onClick={() => openEnquiry(enq.id)}
                   />
                 ))
               )}

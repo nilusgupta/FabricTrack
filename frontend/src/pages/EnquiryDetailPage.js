@@ -89,7 +89,12 @@ export default function EnquiryDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const returnTo = searchParams.get('returnTo') || '/enquiries';
+  const returnTo = searchParams.get('returnTo');
+  const goBack = () => {
+    if (returnTo) navigate(returnTo);
+    else if ((window.history.state?.idx ?? 0) > 0) navigate(-1);
+    else navigate('/enquiries');
+  };
   const { user } = useAuth();
   const { jobs: pptJobs, lots: pptLots, reload: reloadPptJobs } = useEnquiryJobs(id);
   const [enquiry, setEnquiry] = useState(null);
@@ -263,7 +268,7 @@ export default function EnquiryDetailPage() {
       }
       await api.put(`/enquiries/${id}`, form);
       toast.success('Enquiry updated');
-      navigate(returnTo);
+      goBack();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to update');
     } finally {
@@ -307,7 +312,7 @@ export default function EnquiryDetailPage() {
     <div className="space-y-6 max-w-5xl" data-testid="enquiry-detail-page">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate(returnTo)} data-testid="back-to-enquiries"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
+        <Button variant="ghost" size="sm" onClick={goBack} data-testid="back-to-enquiries"><ArrowLeft className="w-4 h-4 mr-1" /> Back</Button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 truncate">{enquiry.customer_name}</h1>
