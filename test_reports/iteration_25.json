@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only retest of the page-restore fix in EnquiriesPage.js. Only 17 enquiries exist, so Playwright route interception rewrote page_size=20 to 5 to get 4 pages. The app code was not changed. PASS: from page 3, open a row and click Save: the list comes back on page 3/4 with the same first row id, and sessionStorage page stays 3. Back from page 3: still page 3. From page 2, Save: page 2 with the same first row. A reload keeps page 2. With search 'Test', status All and page 2, Save keeps all three, and scrollY is restored exactly (144 -> 144). Changing a filter still resets to page 1, both by typing a search and by changing status. Regression: Dashboard -> recent enquiry -> Save returns to '/'. Reports -> report-open-enquiry -> Save returns to /reports (returnTo).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reports > Enquiries", "issues": ["Row #15 (Bulk Test Customer) IMG cell still shows a broken image with alt text 'Fabri...'"]},
+      {"screen": "Enquiries table", "issues": ["Horizontal scrollLeft came back as 98 instead of 120 at a 1280px viewport. The likely cause is that the max scroll is clamped while the table re-renders. Minor."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: add a stale-response guard (request id or AbortController) to fetchData so an older response cannot overwrite a newer page.",
+    "Optional: debounce the search input.",
+    "Optional: fix the broken image for enquiry #15 in Reports."
+  ],
+  "critical_code_review_comments": [
+    "The lastFilters ref fix is correct and safe under StrictMode.",
+    "The LIST_KEY, SCROLL_KEY and saved() declarations still come before the import statements in EnquiriesPage.js. Move them below the imports.",
+    "fetchData also re-fetches stages, departments, customers and fabric types on every page or filter change. Fetch them once instead."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "100% (all requested checks passed)"},
+  "seed_data_creation": "None. A few existing enquiries were saved without edits.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use page.route on '**/api/enquiries?*' to rewrite page_size=20 to 5 for pagination. Login: admin@example.com / admin123. To test scroll restore, use a 1280x500 viewport.",
+  "rca of the issue": "Fixed: the page reset on mount under StrictMode is gone because the effect now compares against the previous filter values."
+}
