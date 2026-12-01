@@ -514,7 +514,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
                       </Select>
                     ) : (
                       <div className="flex items-center gap-1">
-                        <Input value={stageFilters[s.id] || ''} onChange={e => setStageFilters(prev => ({ ...prev, [s.id]: e.target.value }))} placeholder={stageFilters[s.id] === '__blank__' ? 'Blank' : stageFilters[s.id] === '__filled__' ? 'Filled' : 'Filter...'} disabled={stageFilters[s.id] === '__blank__' || stageFilters[s.id] === '__filled__'} className="border-zinc-200 flex-1" data-testid={`report-stage-filter-${s.id}`} />
+                        <Input value={['__blank__', '__filled__'].includes(stageFilters[s.id]) ? '' : (stageFilters[s.id] || '')} onChange={e => setStageFilters(prev => ({ ...prev, [s.id]: e.target.value }))} placeholder={stageFilters[s.id] === '__blank__' ? 'Blank' : stageFilters[s.id] === '__filled__' ? 'Filled' : 'Filter...'} disabled={stageFilters[s.id] === '__blank__' || stageFilters[s.id] === '__filled__'} className="border-zinc-200 flex-1" data-testid={`report-stage-filter-${s.id}`} />
                         <button type="button" onClick={() => {
                           setStageFilters(prev => {
                             const cur = prev[s.id];

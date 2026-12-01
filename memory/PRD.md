@@ -280,3 +280,4 @@
 - 2026-11-30: BUG FIX 'Template name already exists' on editing Fabric line stages (legacy rows for same fabric). Templates POST/PUT now replace other rows for the same fabric (case-insensitive name/fabric_type) via _drop_same_fabric; edit drops removed stages; clearer errors. Tested iteration_23 (100%).
 - 2026-12-01: Reports → Enquiries: clicking enquiry no / style / customer / fabric opens the enquiry edit page (returnTo back to report).
 - 2026-12-01: Enquiries list remembers search/dept/status/page/show-all-stages (sessionStorage) and scroll; enquiry Save/Back returns to previous page (returnTo → browser back → /enquiries). Tested iteration_24/25.
+- 2026-12-01: Reports → Enquiries keeps filters (incl. stage/grid filters, more-filters open) and table scroll when returning from enquiry edit (sessionStorage). New Status filter All/Open/Closed (backend status param on report + Excel export), 'Closed' tag on rows. Tested iteration_26.

@@ -1,0 +1,24 @@
+{
+  "summary": "Tested the Reports > Enquiries Status filter (Open/Closed) and whether report filters and scroll survive a trip to the enquiry edit page. Backend: 7/7 pytest pass. With status=open/closed the 17 enquiries split into 5 open + 12 closed with no overlap. status=bogus is ignored. status works together with created_by. Excel export returns 200 with a valid xlsx for all/open/closed, and the closed export has 12 data rows plus a header. Frontend: everything requested passes. The Status filter shows 17/5/12 rows for All/Open/Closed, with 12 'Closed' tags on Closed and 0 on Open. Export sends status=closed and created_by and gets 200. Clear filters resets Status to All and empties Customer. Filter persistence: with Status=Closed, Customer 'rabit', More filters open, Created By set to All Users and a stage B/F filter on Strike Off Receipt Date (2 rows), both Back and Save return to /reports. The sessionStorage state is the same, the controls show the same values, More filters is still open and the row count is the same. Grid filters also persist (grid-filter-customer_name='a' and grid-mode-style_no=Filled). On a 1280x600 viewport, window scrollY 273 and table scrollTop 150 / scrollLeft 500 come back exactly after Back and after Save, also with grid filters on. A new tab (empty sessionStorage) defaults to Created By 'Admin (Me)' and Status All. Regression from iteration 25: the enquiries list on page 3 (page_size rewritten to 5) returns to page 3 with the same first row after Save and after Back.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EnquiryReport stage filters (text-type stage, B mode)", "issue": "When the B/F toggle is set to Blank, the disabled text input shows the raw sentinel '__blank__' (and '__filled__' for Filled) instead of the intended 'Blank'/'Filled' placeholder. Cause: value={stageFilters[s.id] || ''} also holds the sentinel. Probably existed before this change and is cosmetic only.", "selector": "[data-testid^='report-stage-filter-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration26_report_status_filter.py", "/app/test_reports/pytest/pytest_iter26.xml"],
+  "action_items": ["(Low) EnquiryReport.js line ~517: show '' as the input value when stageFilters[s.id] is '__blank__' or '__filled__', so the 'Blank'/'Filled' placeholder appears instead of the raw sentinel."],
+  "critical_code_review_comments": [
+    "EnquiryReport.js is 673 lines, close to the 700-line limit. The filter-building code is duplicated between fetchReport and exportExcel (about 8 lines); a buildParams() helper would remove it.",
+    "Clear filters sets created_by to '' (All Users), not back to 'me'. This looks intentional, but it differs from the first-visit default.",
+    "Scroll restore is saved at click time. If the clicked number sits under the sticky header, the browser scrolls it into view first, so the restored position is that new spot. This is expected and not a bug."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration26_report_status_filter.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% (1 low cosmetic issue)"},
+  "seed_data_creation": "None. Enquiries were only saved without changes (15febfc7..., 968d9a92..., 7caaadded..., and some list page-3 rows).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Login: admin@example.com / admin123. All 12 closed enquiries were created by Admin, so Created By=Me and All give the same counts; check the select text ('Admin (Me)' vs 'All Users') instead. Report state key: sessionStorage 'enq-report-state'; scroll key: 'enq-report-scroll'. For vertical scroll tests use a 1280x600 viewport and click the enquiry link with JS: a Playwright click on a row under the sticky header scrolls it into view first. The enquiries list keeps its Status filter in sessionStorage, so set it to All before testing pagination; use page.route to rewrite page_size=20 to 5."
+}
