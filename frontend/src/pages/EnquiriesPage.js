@@ -83,9 +83,11 @@ export default function EnquiriesPage() {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   // Reset to page 1 when filters change (not on first load, so a restored page survives)
-  const firstFilterRun = useRef(true);
+  const lastFilters = useRef(JSON.stringify([search, filterDept, filterStatus]));
   useEffect(() => {
-    if (firstFilterRun.current) { firstFilterRun.current = false; return; }
+    const now = JSON.stringify([search, filterDept, filterStatus]);
+    if (now === lastFilters.current) return;
+    lastFilters.current = now;
     setPage(1);
   }, [search, filterDept, filterStatus]);
   useEffect(() => {

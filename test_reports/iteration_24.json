@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend-only test of 'return to where I left' for enquiries. PASS: filters (search/status All/dept) persist in sessionStorage and are restored after Save and Back; window scroll Y (153->151) and table scrollLeft (200->200) are restored; Dashboard->detail->Save returns to '/'; Reports->report-open-enquiry->Save/Back returns to /reports?... (returnTo) with the Enquiries tab active; direct open of /enquiries/{id} in a fresh tab (history idx 0) -> Save/Back go to /enquiries; changing a filter resets to page 1; Clear filters resets to Open/empty. FAIL: page number is NOT kept - returning from detail always lands on page 1 (sessionStorage page flips 2 -> 1). There were only 17 enquiries (1 page at page_size 20), so I used Playwright route interception to rewrite page_size=20 to 5 to get pagination. That changed only the request, not the app code.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EnquiriesPage page restore", "issue": "After Save/Back from detail, the list shows page 1 instead of the saved page 2. sessionStorage 'enq-list-state' was {page:2} before opening and {page:1} after returning. Because two fetches race (one for page=2, one for page=1), the list sometimes shows page-2 rows while the pagination says page 1. This was seen right after Save: the first row matched page 2 but the pager said 1.", "selector": "[data-testid=pagination-controls]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reports > Enquiries", "issues": ["Row #15 (Bulk Test Customer) IMG cell shows a broken image (alt text 'Fabri...' visible)"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix the page reset in EnquiriesPage.js lines 86-90. The 'firstFilterRun' useRef skip guard does not work under React.StrictMode (index.js). In dev, StrictMode runs mount effects twice and the ref keeps its value between the two runs: run 1 sets current=false, then run 2 calls setPage(1). Instead, keep the previous filter values in a ref and call setPage(1) only when they actually change, e.g. const prev=useRef({search,filterDept,filterStatus}); useEffect(()=>{const p=prev.current; if(p.search!==search||p.filterDept!==filterDept||p.filterStatus!==filterStatus){prev.current={search,filterDept,filterStatus}; setPage(1);}},[search,filterDept,filterStatus]). Or reset the page inside the filter onChange handlers.",
+    "Add a stale-response guard to fetchData (request id counter or AbortController) so an older response cannot overwrite a newer page or filter. Right now the rows and the page number can get out of sync.",
+    "Optional: search input triggers a fetch per keystroke (no debounce)."
+  ],
+  "critical_code_review_comments": [
+    "EnquiriesPage.js: the firstFilterRun ref pattern breaks under StrictMode (root cause of the page bug). A production build without the double effect run might work, but the preview runs in dev mode with StrictMode.",
+    "EnquiriesPage.js: the const LIST_KEY/SCROLL_KEY/saved() declarations come before the import statements (lines 3-5). This is valid but unconventional; move them below the imports.",
+    "EnquiryDetailPage.js handleDelete navigates to a hard-coded '/enquiries' instead of goBack(). Acceptable, but it is inconsistent with the returnTo flow from Reports.",
+    "Dashboard and notification links do not set returnTo and rely on navigate(-1). That works, but returnTo would be more robust."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A", "frontend": "86% (6/7 checks; page restore failed)"},
+  "seed_data_creation": "None. Several existing enquiries were saved without edits (PUT with unchanged form).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Only 17 enquiries exist, so use page.route('**/api/enquiries?*') to rewrite page_size=20->5 to get 3 pages. Login admin@example.com/admin123. Check that sessionStorage 'enq-list-state'.page stays 2 after Save (save-enquiry-button) and Back (back-to-enquiries). Rows are [data-testid^=enquiry-row-]; click the first td. Note: with the rewrite, the 'Showing X-Y' text is wrong because the frontend uses pageSize 20; ignore it.",
+  "rca of the issue": "Repro: /enquiries -> status All -> search 'Cotton' -> pagination-next (page 2) -> open a row -> Save. Result: returns with the filters kept but the page reset to 1. Cause: React 18 StrictMode runs effects twice on mount (mount, unmount, mount) and keeps refs between the runs. Run 1: firstFilterRun.current=false and return. Run 2: setPage(1). The persist effect then writes page:1. Fix: compare against the previous filter values instead of using a first-run flag."
+}
