@@ -591,13 +591,14 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
                 ) : (
                   filteredEnquiries.map((e, idx) => {
                     const { hierarchyMap = {}, orderMap = {}, fallbackMap = {} } = hierarchyByDept[e.department] || {};
+                    const openEnq = () => navigate(`/enquiries/${e.id}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
                     return (
                     <tr key={e.id} className="border-b hover:bg-zinc-50 group" data-testid={`report-row-${e.id}`}>
-                      <td className="p-2 text-zinc-500 text-xs font-mono sticky bg-white group-hover:bg-zinc-50 z-10" style={{ left: 0 }}>{e.enquiry_number || idx + 1}</td>
+                      <td className="p-2 text-xs font-mono sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer text-zinc-700 underline-offset-2 hover:underline" style={{ left: 0 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-enquiry-${e.id}`}>{e.enquiry_number || idx + 1}</td>
                       <td className="p-2 sticky bg-white group-hover:bg-zinc-50 z-10" style={{ left: 40 }}>{e.image_path ? <ReportThumbnail imagePath={e.image_path} /> : <span className="text-zinc-300">—</span>}</td>
-                      <td className="p-2 text-zinc-600 text-xs sticky bg-white group-hover:bg-zinc-50 z-10" style={{ left: 88 }}>{e.style_no || '—'}</td>
-                      <td className="p-2 font-medium text-zinc-900 text-sm sticky bg-white group-hover:bg-zinc-50 z-10" style={{ left: 198 }}>{e.customer_name}</td>
-                      <td className="p-2 text-zinc-600 text-sm sticky bg-white group-hover:bg-zinc-50 z-10 border-r-2 border-zinc-300" style={{ left: 328 }}>{e.fabric_type}</td>
+                      <td className="p-2 text-zinc-600 text-xs sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer" style={{ left: 88 }} onClick={openEnq}>{e.style_no || '—'}</td>
+                      <td className="p-2 font-medium text-zinc-900 text-sm sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer hover:underline underline-offset-2" style={{ left: 198 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-customer-${e.id}`}>{e.customer_name}</td>
+                      <td className="p-2 text-zinc-600 text-sm sticky bg-white group-hover:bg-zinc-50 z-10 border-r-2 border-zinc-300 cursor-pointer" style={{ left: 328 }} onClick={openEnq}>{e.fabric_type}</td>
                       {stages.map(s => (
                         <td key={s.id} className="p-1 text-xs text-zinc-600 align-middle">
                           <StageEditCell
