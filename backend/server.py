@@ -1468,7 +1468,7 @@ async def get_dashboard(request: Request):
 
 # ─── Reports ───
 @api_router.get("/reports/enquiries")
-async def report_enquiries(request: Request, start_date: Optional[str] = None, end_date: Optional[str] = None, department: Optional[str] = None, assigned_to: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, rate: Optional[str] = None, po_no: Optional[str] = None, po_del_date: Optional[str] = None, fabric_received: Optional[str] = None, qty_received: Optional[str] = None, created_by: Optional[str] = None, stage_filters: Optional[str] = None):
+async def report_enquiries(request: Request, start_date: Optional[str] = None, end_date: Optional[str] = None, department: Optional[str] = None, assigned_to: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, rate: Optional[str] = None, po_no: Optional[str] = None, po_del_date: Optional[str] = None, fabric_received: Optional[str] = None, qty_received: Optional[str] = None, created_by: Optional[str] = None, stage_filters: Optional[str] = None, status: Optional[str] = None):
     import json as _json
     user = await get_current_user(request)
     query = {}
@@ -1502,6 +1502,10 @@ async def report_enquiries(request: Request, start_date: Optional[str] = None, e
         query["qty_received"] = {"$regex": qty_received, "$options": "i"}
     if created_by:
         query["created_by"] = created_by
+    if status == "closed":
+        query["status"] = "closed"
+    elif status == "open":
+        query["status"] = {"$ne": "closed"}
     # Dynamic stage filters
     if stage_filters:
         try:
@@ -1905,7 +1909,7 @@ async def export_user_stages_excel(request: Request, filter_department: Optional
 
 # ─── Excel Export ───
 @api_router.get("/reports/export-excel")
-async def export_excel(request: Request, department: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, rate: Optional[str] = None, po_no: Optional[str] = None, po_del_date: Optional[str] = None, fabric_received: Optional[str] = None, qty_received: Optional[str] = None, created_by: Optional[str] = None, start_date: Optional[str] = None, end_date: Optional[str] = None, stage_filters: Optional[str] = None):
+async def export_excel(request: Request, department: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, rate: Optional[str] = None, po_no: Optional[str] = None, po_del_date: Optional[str] = None, fabric_received: Optional[str] = None, qty_received: Optional[str] = None, created_by: Optional[str] = None, start_date: Optional[str] = None, end_date: Optional[str] = None, stage_filters: Optional[str] = None, status: Optional[str] = None):
     import json as _json
     await get_current_user(request)
     import openpyxl
@@ -1942,6 +1946,10 @@ async def export_excel(request: Request, department: Optional[str] = None, custo
         query["qty_received"] = {"$regex": qty_received, "$options": "i"}
     if created_by:
         query["created_by"] = created_by
+    if status == "closed":
+        query["status"] = "closed"
+    elif status == "open":
+        query["status"] = {"$ne": "closed"}
     # Dynamic stage filters
     if stage_filters:
         try:

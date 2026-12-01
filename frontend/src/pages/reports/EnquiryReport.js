@@ -233,7 +233,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
   const [init] = useState(savedReport);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState(init?.filters || { start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '' });
+  const [filters, setFilters] = useState(init?.filters || { start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '', status: '' });
   const [didApplyDefault, setDidApplyDefault] = useState(!!init);
   // Default the `Created By` filter to the logged-in user; admins/users can change to All or a specific user
   useEffect(() => {
@@ -343,7 +343,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
   };
 
   const clearFilters = () => {
-    setFilters({ start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '' });
+    setFilters({ start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '', status: '' });
     setStageFilters({});
     setGridFilters({});
     setGridModes({});
@@ -402,7 +402,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
     <div className="space-y-4" data-testid="enquiry-report">
       <Card className="bg-white border-zinc-200 rounded-sm">
         <CardContent className="p-4 space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 items-end">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 items-end">
             <div className="space-y-1">
               <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">From</Label>
               <Popover>
@@ -442,6 +442,17 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
               <Select value={filters.department} onValueChange={v => setFilters({ ...filters, department: v })}>
                 <SelectTrigger className="border-zinc-200" data-testid="report-dept-filter"><SelectValue placeholder="All" /></SelectTrigger>
                 <SelectContent>{departments.map(d => <SelectItem key={d.id || d.name} value={d.name}>{d.name}</SelectItem>)}</SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Status</Label>
+              <Select value={filters.status || '__all__'} onValueChange={v => setFilters({ ...filters, status: v === '__all__' ? '' : v })}>
+                <SelectTrigger className="border-zinc-200" data-testid="report-status-filter"><SelectValue placeholder="All" /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All</SelectItem>
+                  <SelectItem value="open">Open</SelectItem>
+                  <SelectItem value="closed">Closed</SelectItem>
+                </SelectContent>
               </Select>
             </div>
           </div>
@@ -620,7 +631,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
                     const openEnq = () => openEnquiryFromReport(e.id);
                     return (
                     <tr key={e.id} className="border-b hover:bg-zinc-50 group" data-testid={`report-row-${e.id}`}>
-                      <td className="p-2 text-xs font-mono sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer text-zinc-700 underline-offset-2 hover:underline" style={{ left: 0 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-enquiry-${e.id}`}>{e.enquiry_number || idx + 1}</td>
+                      <td className="p-2 text-xs font-mono sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer text-zinc-700 underline-offset-2 hover:underline" style={{ left: 0 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-enquiry-${e.id}`}>{e.enquiry_number || idx + 1}{e.status === 'closed' && <span className="block text-[9px] font-sans font-semibold uppercase text-green-700 no-underline" data-testid={`report-closed-${e.id}`}>Closed</span>}</td>
                       <td className="p-2 sticky bg-white group-hover:bg-zinc-50 z-10" style={{ left: 40 }}>{e.image_path ? <ReportThumbnail imagePath={e.image_path} /> : <span className="text-zinc-300">—</span>}</td>
                       <td className="p-2 text-zinc-600 text-xs sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer" style={{ left: 88 }} onClick={openEnq}>{e.style_no || '—'}</td>
                       <td className="p-2 font-medium text-zinc-900 text-sm sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer hover:underline underline-offset-2" style={{ left: 198 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-customer-${e.id}`}>{e.customer_name}</td>
