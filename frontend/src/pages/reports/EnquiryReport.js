@@ -223,13 +223,18 @@ const StageEditCell = React.memo(function StageEditCell({ enquiry, stage, hierar
     </Popover>
   );
 });
+const REPORT_KEY = 'enq-report-state';
+const REPORT_SCROLL_KEY = 'enq-report-scroll';
+const savedReport = () => { try { return JSON.parse(sessionStorage.getItem(REPORT_KEY)) || null; } catch { return null; } };
+
 function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
   const navigate = useNavigate();
   const { user: currentUser } = useAuth();
+  const [init] = useState(savedReport);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState({ start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '' });
-  const [didApplyDefault, setDidApplyDefault] = useState(false);
+  const [filters, setFilters] = useState(init?.filters || { start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '' });
+  const [didApplyDefault, setDidApplyDefault] = useState(!!init);
   // Default the `Created By` filter to the logged-in user; admins/users can change to All or a specific user
   useEffect(() => {
     if (!didApplyDefault && currentUser?._id) {
@@ -237,12 +242,31 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
       setDidApplyDefault(true);
     }
   }, [currentUser, didApplyDefault]);
-  const [stageFilters, setStageFilters] = useState({});
-  const [gridFilters, setGridFilters] = useState({});
-  const [gridModes, setGridModes] = useState({}); // 'blank' | 'filled' | undefined per column key
-  const [startDate, setStartDate] = useState(null);
-  const [endDate, setEndDate] = useState(null);
-  const [showMore, setShowMore] = useState(false);
+  const [stageFilters, setStageFilters] = useState(init?.stageFilters || {});
+  const [gridFilters, setGridFilters] = useState(init?.gridFilters || {});
+  const [gridModes, setGridModes] = useState(init?.gridModes || {}); // 'blank' | 'filled' | undefined per column key
+  const [startDate, setStartDate] = useState(init?.filters?.start_date ? new Date(init.filters.start_date) : null);
+  const [endDate, setEndDate] = useState(init?.filters?.end_date ? new Date(init.filters.end_date) : null);
+  const [showMore, setShowMore] = useState(init?.showMore || false);
+  const tableRef = React.useRef(null);
+  useEffect(() => {
+    if (didApplyDefault) sessionStorage.setItem(REPORT_KEY, JSON.stringify({ filters, stageFilters, gridFilters, gridModes, showMore }));
+  }, [filters, stageFilters, gridFilters, gridModes, showMore, didApplyDefault]);
+  const openEnquiryFromReport = (id) => {
+    sessionStorage.setItem(REPORT_SCROLL_KEY, JSON.stringify({ y: window.scrollY, top: tableRef.current?.scrollTop || 0, left: tableRef.current?.scrollLeft || 0 }));
+    navigate(`/enquiries/${id}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  };
+  useEffect(() => {
+    if (!data) return;
+    const raw = sessionStorage.getItem(REPORT_SCROLL_KEY);
+    if (!raw) return;
+    sessionStorage.removeItem(REPORT_SCROLL_KEY);
+    const { y = 0, top = 0, left = 0 } = JSON.parse(raw);
+    requestAnimationFrame(() => {
+      window.scrollTo(0, y);
+      if (tableRef.current) { tableRef.current.scrollTop = top; tableRef.current.scrollLeft = left; }
+    });
+  }, [data]);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -521,7 +545,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
           </div>
         </CardHeader>
         <CardContent>
-          <div className="overflow-auto" style={{ maxHeight: 'calc(100vh - 220px)', scrollbarGutter: 'stable' }}>
+          <div ref={tableRef} className="overflow-auto" style={{ maxHeight: 'calc(100vh - 220px)', scrollbarGutter: 'stable' }}>
             <table className="caption-bottom text-sm border-collapse enquiry-report-table" style={{ tableLayout: 'fixed', width: `${438 + stages.length * 180 + 820}px` }}>
               {/* Sticky-header rules: first thead row sticks at top:0, second filter row at top:40 */}
               <style>{`
@@ -591,7 +615,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
                 ) : (
                   filteredEnquiries.map((e, idx) => {
                     const { hierarchyMap = {}, orderMap = {}, fallbackMap = {} } = hierarchyByDept[e.department] || {};
-                    const openEnq = () => navigate(`/enquiries/${e.id}?returnTo=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+                    const openEnq = () => openEnquiryFromReport(e.id);
                     return (
                     <tr key={e.id} className="border-b hover:bg-zinc-50 group" data-testid={`report-row-${e.id}`}>
                       <td className="p-2 text-xs font-mono sticky bg-white group-hover:bg-zinc-50 z-10 cursor-pointer text-zinc-700 underline-offset-2 hover:underline" style={{ left: 0 }} onClick={openEnq} title="Open enquiry to edit" data-testid={`report-open-enquiry-${e.id}`}>{e.enquiry_number || idx + 1}</td>
