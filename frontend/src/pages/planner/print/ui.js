@@ -6,7 +6,7 @@ export const SEL = 'h-8 border border-zinc-200 rounded-sm text-xs px-1.5 bg-whit
 
 export const n0 = (v) => (v === null || v === undefined || v === '' ? '—' : Math.round(Number(v)).toLocaleString('en-IN'));
 export const pct = (v) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
-export const dday = (iso) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—');
+export const dday = (iso) => (iso ? new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', ...(iso.slice(0, 4) !== String(new Date().getFullYear()) && { year: '2-digit' }) }) : '—');
 export const hhmm = (iso) => (iso ? iso.slice(11, 16) : '—');
 export const tomorrowISO = () => { const d = new Date(); d.setDate(d.getDate() + 1); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 

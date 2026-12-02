@@ -8,8 +8,8 @@ const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); retur
 
 export default function OrdersDashboard({ refreshKey }) {
   const [rows, setRows] = useState(null);
-  useEffect(() => { api.get('/pp/designs', { params: { status: 'Open' } }).then(r => setRows(r.data)); }, [refreshKey]);
-  if (!rows) return null;
+  useEffect(() => { api.get('/pp/designs', { params: { status: 'Open' } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [refreshKey]);
+  if (!rows) return <p className="text-sm text-zinc-400" data-testid="orders-dashboard-loading">Loading orders…</p>;
   const week = addDays(7);
   const late = rows.filter(d => d.is_late);
   const dueWeek = rows.filter(d => d.delivery_date && d.delivery_date <= week);

@@ -37,8 +37,13 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
   const [search, setSearch] = useState('');
   const [jobFor, setJobFor] = useState(null);
   const jobPrefill = useMemo(() => jobFor && designPrefill(jobFor), [jobFor]);
+  const reqId = React.useRef(0);
   const load = useCallback(async () => {
-    setRows((await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined } })).data);
+    const id = ++reqId.current;
+    try {
+      const r = await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined } });
+      if (id === reqId.current) setRows(r.data);
+    } catch { if (id === reqId.current) setRows([]); }
   }, [status, search]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load, refreshKey]);
   const total = rows.reduce((t, d) => t + (d.order_meters || 0), 0);
@@ -50,7 +55,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
           <button key={f || 'all'} type="button" onClick={() => setStatus(f)} data-testid={`orders-filter-${(f || 'all').replace(/\s+/g, '-').toLowerCase()}`}
             className={`text-xs px-2.5 py-1 rounded-sm border ${status === f ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50'}`}>{LABEL[f] || f}</button>
         ))}
-        <Input placeholder="Search PO, design, party, quality, enquiry…" value={search} onChange={e => setSearch(e.target.value)} className="h-8 w-72 ml-auto" data-testid="orders-search" />
+        <Input placeholder="Search PO, design, party, quality, enquiry…" value={search} onChange={e => setSearch(e.target.value)} className="h-8 w-full sm:w-72 sm:ml-auto" data-testid="orders-search" />
       </div>
       <p className="text-xs text-zinc-500" data-testid="orders-summary">{rows.length} order(s) · {n0(total)} m. Orders come from <b>PO okay</b> on enquiries; each one is tracked through its line stages.</p>
       <Box>
@@ -69,7 +74,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
                   <td className={TD}>{d.line_job_id
                     ? <Link to={`/planner?tab=jobs&job=${d.line_job_id}`} className="font-mono font-semibold hover:underline" data-testid={`design-line-job-${d.id}`}>{d.line_job_no}</Link>
                     : <button type="button" onClick={() => setJobFor(d)} disabled={!machines.length} data-testid={`design-add-line-job-${d.id}`}
-                      className="text-[11px] px-2 py-0.5 border border-zinc-300 rounded-sm hover:bg-zinc-900 hover:text-white whitespace-nowrap">+ Line job</button>}</td>
+                      className="text-[11px] px-2 py-0.5 border border-zinc-300 rounded-sm hover:bg-zinc-900 hover:text-white whitespace-nowrap disabled:opacity-50">+ Line job</button>}</td>
                   <td className={TD}><StageProgress d={d} /></td>
                   <td className={TD}><OrderEta d={d} /></td>
                   <td className={TD}><OrderStatus d={d} /></td>

@@ -98,13 +98,11 @@ class PoOkayIn(BaseModel):
     designs: List[PoDesign] = Field(default_factory=list, max_length=200)
     design_no: str = ""
     colourway: str = ""
-    grey_received: bool = False
     width: float = Field(gt=0)
     quality: str = Field(min_length=1)
     gsm: float = Field(default=0, ge=0)
     order_qty: float = Field(default=0, ge=0)
     delivery_date: str = Field(min_length=10)
-    lot_id: str = ""
 
 
 class BulkDesigns(BaseModel):
@@ -497,12 +495,11 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             "po_no": po_no, "po_meters": total, "po_del_date": delivery, "po_width": body.width, "po_gsm": body.gsm,
             "po_quality": body.quality.strip(),
             "status": "closed", "closed_at": now, "closed_by": user["_id"], "updated_at": now}})
-        where = "order list"
         names = ", ".join(d["design_no"] for d in designs)
         await db.enquiry_history.insert_one({
             "id": secrets.token_hex(12), "enquiry_id": enquiry_id, "stage_id": "", "type": "status_change",
             "old_value": "open", "new_value": "closed", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
-            "changed_at": now, "notes": f"PO {po_no} okay – {len(designs)} design(s) {names} ({total:g} m) moved to design register ({where})"})
+            "changed_at": now, "notes": f"PO {po_no} okay – {len(designs)} design(s) {names} ({total:g} m) added to the order list"})
         route, route_name = await ppt_router.route_for_fabric(body.quality) if ppt_router else ([], "")
         jobs = []
         if route:

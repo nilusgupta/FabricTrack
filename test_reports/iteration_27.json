@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the removal of the lot register: the backend PO okay, order filters and fields, and line-stage changes feeding order status, plus the UI end to end (planner tabs and old-URL redirects, dashboard KPIs, order list filters/search/columns, the Enquiry PO okay dialog with no grey/lot fields, the Orders card, the Stage progress card, Line jobs job detail stage change updating the order list, admin Reverse PO okay, and the Reports and PPT Setup tabs). All requested features work. Backend 7/7 pass. Found only minor issues.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/pp/po-okay/{id}", "issue": "PoOkayIn still accepts the dead fields grey_received and lot_id. po_okay still has dead `lot = None` branches. The history note still says 'moved to design register (order list)'."},
+      {"endpoint": "print_plan.py", "issue": "The lot-era endpoints (/pp/lots, /groups, /ticket, /runs*, /line-balance, /reprints, /teams, /parties, /capacity, /grey-alerts) and design_views' 'Awaiting grey' base status are still in the code, though no UI uses them. The file is 1030 lines (more than 700). list_designs search still matches lot_no."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "DesignsTab load", "issue": "Race condition: requests have no stale-response guard. An earlier unfiltered /pp/designs response can arrive after the search response and overwrite the filtered rows. It reproduced in the test: the list showed all orders even though the search said 'TEST_UD1', and a click on the first row's line job opened the wrong job. Use an AbortController or a request id.", "selector": "[data-testid=orders-search]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "OrdersDashboard / DesignsTab", "issue": "The API calls have no error handling. If the dashboard fetch fails it stays null (blank) forever, and there is no loading state.", "affected_selectors": ["[data-testid=orders-dashboard]"]}
+    ],
+    "design_issues": [
+      {"screen": "Order list / Dashboard / Enquiry Orders card", "issues": ["Dates have no year (e.g. '01 Jan' vs '12 Dec' around the year boundary), which is ambiguous for Jan 2027 deliveries.", "On mobile (390px) the search input (w-72 ml-auto) is clipped.", "The '+ Line job' button in DesignsTab has no disabled:opacity style (EnquiryDesignsCard has it)."]},
+      {"screen": "PO okay dialog", "issues": ["Delivery date uses the browser's native date input instead of the shadcn calendar."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration27_lot_removal_orders.py", "/app/test_reports/pytest/pytest_iter27.xml"],
+  "action_items": [
+    "Add a stale-response guard to DesignsTab.load (search vs. initial load race)",
+    "Add error/loading handling to OrdersDashboard and DesignsTab",
+    "Remove the dead grey_received/lot_id fields and lot endpoints from print_plan.py; split the file",
+    "Optional: show the year in dates; fix the mobile search width"
+  ],
+  "critical_code_review_comments": [
+    "print_plan.py still has the whole lot/run/groups engine (around 600 lines of dead code); the ui.js STATUS map still has 'Awaiting grey'/'Dispatched'",
+    "Enquiry Stage progress card lists jobs newest first (PPT-0282 before PPT-0281); Orders card is design order. Minor inconsistency"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration27_lot_removal_orders.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% of requested flows (minor issues only)"},
+  "seed_data_creation": "Created TEST_ enquiries (pytest plus UI #107 TEST_UI_Cust27) with PO okay, then reversed and deleted all of them. No TEST_ designs or jobs are left. Side effect: because of the DesignsTab race, existing job PPT-0244 (id cda6d2ef226c414317f1, enquiry #9) had its first stage set to in_progress and then back to planned by the UI test. Its status is planned again, but op[0] updated_at/updated_by changed to Admin 2026-12-02 and the job was re-saved (it may have been re-planned).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "There are 6 open orders in the preview DB (enquiries #3 N1/N2, #8, #9, #14, #15). Cotton Drill has a 6-stage route. OpDialog testids: job-op-{id} -> op-status-{planned|in_progress|done|...} -> op-save-btn. When searching the order list in Playwright, wait for the row text to match before clicking, because of the race."
+}
