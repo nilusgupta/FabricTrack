@@ -15,6 +15,12 @@ const ListBox = ({ title, rows, tone, testId }) => (rows.length ? (
 ) : null);
 
 export const ImportLotsDialog = ({ open, onClose, onDone }) => {
+  const downloadTemplate = async () => {
+    const r = await api.get('/pp/import-template', { responseType: 'blob' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(r.data); a.download = 'FabricTrack_Lot_Import_Template.xlsx'; a.click();
+    URL.revokeObjectURL(a.href);
+  };
   const [file, setFile] = useState(null);
   const [opts, setOpts] = useState({ skip_examples: true, open_only: true });
   const [res, setRes] = useState(null);
@@ -39,6 +45,7 @@ export const ImportLotsDialog = ({ open, onClose, onDone }) => {
       <DialogContent className="max-w-3xl rounded-sm max-h-[90vh] overflow-y-auto" data-testid="import-dialog">
         <DialogHeader><DialogTitle className="flex items-center gap-2"><FileSpreadsheet className="w-5 h-5" /> Import lots from Excel</DialogTitle></DialogHeader>
         <p className="text-sm text-zinc-500">Upload your Digital Print Planning workbook. Lots come from <b>Lot Register</b>, designs from <b>Design Register</b>, and customer teams from <b>Party Pending</b>. Lot numbers already in FabricTrack are skipped, so you can import again safely.</p>
+        <button type="button" onClick={downloadTemplate} className="text-xs underline text-zinc-700 self-start" data-testid="import-template-download">Download blank template (.xlsx)</button>
         <label className="flex items-center gap-3 border-2 border-dashed border-zinc-300 rounded-sm px-4 py-5 cursor-pointer hover:border-zinc-500 transition-colors" data-testid="import-drop">
           <Upload className="w-5 h-5 text-zinc-500" />
           <span className="text-sm text-zinc-700">{file ? file.name : 'Choose .xlsx file'}</span>

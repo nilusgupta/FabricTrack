@@ -127,8 +127,42 @@ def parse_workbook(data: bytes, skip_examples: bool, open_only: bool):
     return lots, skipped, errors, party_team
 
 
+TEMPLATE = {
+    "Lot Register": (["Lot No", "Party", "Fabric Quality", "Width (in)", "Meters Received", "Meters Dispatched", "Inward Date",
+                      "Delivery Date", "Priority", "PT Done (Y/N/Online)", "Files OK (Y/N)", "Sample Approved (Y/N)", "Remarks", "Team"],
+                     [["L-1001", "Example Textiles", "60s Cambric", 58, 1200, 0, "2026-12-01", "2026-12-15", "High", "Y", "Y", "N", "Rush order", "Kiran"]]),
+    "Design Register": (["Lot No", "Design No", "Colourway / Variant", "Order Meters", "Printed Meters", "Print Date", "Remarks"],
+                        [["L-1001", "D-501", "Red", 600, 0, "", ""], ["L-1001", "D-502", "Blue", 600, 0, "", ""]]),
+    "Party Pending": (["Party", "Team"], [["Example Textiles", "Kiran"]]),
+}
+
+
 def build_router(db, get_current_user) -> APIRouter:
     router = APIRouter(prefix="/api/pp")
+
+    @router.get("/import-template")
+    async def import_template(request: Request):
+        await get_current_user(request)
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        from fastapi.responses import StreamingResponse
+        wb = Workbook()
+        wb.remove(wb.active)
+        for name, (headers, rows) in TEMPLATE.items():
+            ws = wb.create_sheet(name)
+            ws.append(headers)
+            for c in ws[1]:
+                c.font, c.fill = Font(bold=True), PatternFill("solid", fgColor="E4E4E7")
+            for r in rows:
+                ws.append(r)
+            for i, h in enumerate(headers, 1):
+                ws.column_dimensions[ws.cell(1, i).column_letter].width = max(12, len(h) + 2)
+            ws.freeze_panes = "A2"
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 headers={"Content-Disposition": "attachment; filename=FabricTrack_Lot_Import_Template.xlsx"})
 
     @router.post("/import")
     async def import_workbook(request: Request, file: UploadFile = File(...), confirm: bool = Form(False),
