@@ -5,10 +5,9 @@ import { useAuth } from '../../contexts/AuthContext';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import MachinesTab from './MachinesTab';
 import HolidaysTab from './HolidaysTab';
-import SettingsTab from './print/SettingsTab';
 import FabricStagesTab from './FabricStagesTab';
 
-const TABS = [['machines', 'Line stages'], ['fabric-stages', 'Fabric line stages'], ['holidays', 'Holidays'], ['settings', 'Settings']];
+const TABS = [['machines', 'Line stages'], ['fabric-stages', 'Fabric line stages'], ['holidays', 'Holidays']];
 
 export default function PlannerSetupPage() {
   const { user } = useAuth();
@@ -26,7 +25,7 @@ export default function PlannerSetupPage() {
     <div className="space-y-5" data-testid="planner-setup-page">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">PPT Setup</h1>
-        <p className="text-sm text-zinc-500 mt-1">Line stages with capacity and lead time, factory holidays and planner settings.</p>
+        <p className="text-sm text-zinc-500 mt-1">Line stages with capacity and lead time, line stages per fabric, and factory holidays.</p>
       </div>
       <Tabs value={tab} onValueChange={(t) => setParams({ tab: t }, { replace: true })}>
         <TabsList className="bg-zinc-100 border border-zinc-200 rounded-sm" data-testid="planner-setup-tabs">
@@ -35,7 +34,6 @@ export default function PlannerSetupPage() {
         <TabsContent value="machines"><MachinesTab machines={machines} isAdmin={isAdmin} onChanged={loadMachines} /></TabsContent>
         <TabsContent value="fabric-stages"><FabricStagesTab machines={machines} isAdmin={isAdmin} /></TabsContent>
         <TabsContent value="holidays"><HolidaysTab holidays={holidays} machines={machines} isAdmin={isAdmin} onChanged={loadHolidays} /></TabsContent>
-        <TabsContent value="settings"><SettingsTab isAdmin={isAdmin} onChanged={loadMachines} /></TabsContent>
       </Tabs>
     </div>
   );

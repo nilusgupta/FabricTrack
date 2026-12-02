@@ -6,19 +6,16 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/ta
 import PlanBoard from './PlanBoard';
 import DailyPlan from './DailyPlan';
 import JobsList from './JobsList';
-import PrintDashboard from './print/PrintDashboard';
-import LotsTab from './print/LotsTab';
 import DesignsTab from './print/DesignsTab';
-import GroupsTab from './print/GroupsTab';
-import PrintPlanTab from './print/PrintPlanTab';
-import LineBalanceTab from './print/LineBalanceTab';
+import OrdersDashboard from './print/OrdersDashboard';
 
 const TABS = [
-  ['Plan', [['dashboard', 'Dashboard'], ['lots', 'Lot register'], ['designs', 'Design register'], ['groups', 'Print groups'], ['plan', 'Daily print plan']]],
-  ['Line', [['board', 'Machine board'], ['daily', 'Machine day sheet'], ['jobs', 'Line jobs'], ['line', 'Line balance']]],
+  ['Orders', [['dashboard', 'Dashboard'], ['designs', 'Order list']]],
+  ['Line', [['board', 'Machine board'], ['daily', 'Machine day sheet'], ['jobs', 'Line jobs']]],
 ];
-const MOVED_REPORTS = ['capacity', 'utilisation', 'actual', 'teams', 'parties', 'reprints'];
-const MOVED_SETUP = ['machines', 'holidays', 'settings'];
+const MOVED_REPORTS = ['utilisation', 'actual'];
+const MOVED_SETUP = ['machines', 'holidays'];
+const REMOVED = ['lots', 'groups', 'plan', 'line', 'capacity', 'teams', 'parties', 'reprints', 'settings'];
 
 export default function PlannerPage() {
   const { user } = useAuth();
@@ -26,14 +23,13 @@ export default function PlannerPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'dashboard';
   const [machines, setMachines] = useState([]);
-  const [teams, setTeams] = useState([]);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const loadMachines = useCallback(async () => { setMachines((await api.get('/ppt/machines')).data); }, []);
-  const loadTeams = useCallback(async () => { setTeams((await api.get('/pp/settings')).data.teams.map(t => t.name)); }, []);
-  useEffect(() => { loadMachines(); loadTeams(); }, [loadMachines, loadTeams]);
+  useEffect(() => { loadMachines(); }, [loadMachines]);
   const bump = () => setRefreshKey(k => k + 1);
   const goTo = (t) => setParams({ tab: t }, { replace: true });
+  if (REMOVED.includes(tab)) return <Navigate to="/planner?tab=designs" replace />;
   if (MOVED_REPORTS.includes(tab)) return <Navigate to={`/reports?tab=ppt-${tab}`} replace />;
   if (MOVED_SETUP.includes(tab)) return <Navigate to={`/planner-setup?tab=${tab}`} replace />;
 
@@ -41,7 +37,7 @@ export default function PlannerPage() {
     <div className="space-y-5" data-testid="planner-page">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">PPT Planner</h1>
-        <p className="text-sm text-zinc-500 mt-1">Lots → ready checks → print groups → daily print plan. Each print run flows on to steamer, washer and stenter by capacity.</p>
+        <p className="text-sm text-zinc-500 mt-1">PO okay on an enquiry adds orders; each order's line job is planned back from delivery and tracked stage by stage.</p>
       </div>
       <Tabs value={tab} onValueChange={goTo}>
         <div className="overflow-x-auto -mx-1 px-1">
@@ -55,12 +51,8 @@ export default function PlannerPage() {
             ))}
           </TabsList>
         </div>
-        <TabsContent value="dashboard"><PrintDashboard refreshKey={refreshKey} goTo={goTo} /></TabsContent>
-        <TabsContent value="lots"><LotsTab isAdmin={isAdmin} teams={teams} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
+        <TabsContent value="dashboard"><OrdersDashboard refreshKey={refreshKey} /></TabsContent>
         <TabsContent value="designs"><DesignsTab machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="groups"><GroupsTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="plan"><PrintPlanTab refreshKey={refreshKey} onChanged={bump} /></TabsContent>
-        <TabsContent value="line"><LineBalanceTab refreshKey={refreshKey} /></TabsContent>
 
         <TabsContent value="board"><PlanBoard machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>
         <TabsContent value="daily"><DailyPlan machines={machines} refreshKey={refreshKey} onChanged={bump} /></TabsContent>

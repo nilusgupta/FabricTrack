@@ -13,7 +13,7 @@ import { ArrowLeft, Save, Trash2, Clock, User, Upload, Camera, Image as ImageIco
 import { toast } from 'sonner';
 import { fileUrl } from '../lib/fileUrl';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '../components/ui/dialog';
-import { SendToPlanButton, useEnquiryJobs } from './planner/SendToPlanButton';
+import { useEnquiryJobs } from './planner/useEnquiryJobs';
 import { PrintProgressCard } from './planner/PrintProgressCard';
 import { EnquiryDesignsCard } from './planner/print/EnquiryDesignsCard';
 import { PoOkayButton, ReversePoButton } from './planner/print/PoOkayButton';
@@ -96,7 +96,7 @@ export default function EnquiryDetailPage() {
     else navigate('/enquiries');
   };
   const { user } = useAuth();
-  const { jobs: pptJobs, lots: pptLots, reload: reloadPptJobs } = useEnquiryJobs(id);
+  const { jobs: pptJobs, reload: reloadPptJobs } = useEnquiryJobs(id);
   const [enquiry, setEnquiry] = useState(null);
   const [stages, setStages] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -327,7 +327,6 @@ export default function EnquiryDetailPage() {
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <PoOkayButton enquiry={enquiry} stages={stages} onDone={() => { fetchData(); setDesignsKey(k => k + 1); reloadPptJobs(); }} />
-          <SendToPlanButton enquiry={enquiry} jobs={pptJobs} lots={pptLots} onSaved={reloadPptJobs} />
           <ShareProgressButton enquiryId={enquiry.id} />
           {user?.role === 'admin' && enquiry.status !== 'closed' && (
             <Button variant="outline" size="sm" onClick={async () => { if (window.confirm('Close this enquiry?')) { try { await api.put(`/enquiries/${id}/close`); toast.success('Enquiry closed'); fetchData(); } catch (err) { toast.error(err.response?.data?.detail || 'Failed'); } } }} data-testid="close-enquiry-button" className="border-amber-200 text-amber-700 hover:bg-amber-50">
@@ -348,7 +347,7 @@ export default function EnquiryDetailPage() {
         </div>
       </div>
 
-      <PrintProgressCard jobs={pptJobs} lots={pptLots} />
+      <PrintProgressCard jobs={pptJobs} />
       <EnquiryDesignsCard key={designsKey} enquiry={enquiry} onChanged={reloadPptJobs} />
 
       {/* Image */}

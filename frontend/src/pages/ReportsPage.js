@@ -12,11 +12,8 @@ import UserStagesReport from './reports/UserStagesReport';
 import StageETAReport from './reports/StageETAReport';
 import UtilisationTab from './planner/UtilisationTab';
 import PlanVsActualTab from './planner/PlanVsActualTab';
-import CapacityTab from './planner/print/CapacityTab';
-import { TeamsTab, PartiesTab } from './planner/print/TeamsPartiesTabs';
-import ReprintsTab from './planner/print/ReprintsTab';
 
-const PPT_TABS = [['capacity', 'Capacity'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual'], ['teams', 'Teams'], ['parties', 'Party pending'], ['reprints', 'Reprints']];
+const PPT_TABS = [['utilisation', 'Utilisation'], ['actual', 'Plan vs actual']];
 
 export default function ReportsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -66,12 +63,8 @@ export default function ReportsPage() {
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
-        <TabsContent value="ppt-capacity"><CapacityTab /></TabsContent>
         <TabsContent value="ppt-utilisation"><UtilisationTab /></TabsContent>
         <TabsContent value="ppt-actual"><PlanVsActualTab /></TabsContent>
-        <TabsContent value="ppt-teams"><TeamsTab /></TabsContent>
-        <TabsContent value="ppt-parties"><PartiesTab /></TabsContent>
-        <TabsContent value="ppt-reprints"><ReprintsTab onChanged={() => {}} /></TabsContent>
       </Tabs>
     </div>
   );

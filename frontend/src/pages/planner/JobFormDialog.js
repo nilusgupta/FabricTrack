@@ -51,7 +51,7 @@ export const EnquiryLink = ({ onPick }) => {
 export const designPrefill = (d) => ({
   design_id: d.id, enquiry_id: d.enquiry_id || '', design_no: d.design_no, customer_name: d.party || '', fabric_type: d.quality || '', colourways: d.colourway || '',
   metres: d.balance || d.order_meters || '', due_date: d.delivery_date || '', priority: d.priority === 'High' ? 'high' : 'normal',
-  remarks: `Lot ${d.lot_no}`, design_label: `Lot ${d.lot_no} · ${d.design_no}${d.colourway ? ` · ${d.colourway}` : ''}`,
+  remarks: d.po_no ? `PO ${d.po_no}` : '', design_label: `${d.po_no ? `PO ${d.po_no} · ` : ''}${d.design_no}${d.colourway ? ` · ${d.colourway}` : ''}`,
 });
 
 const DesignPick = ({ onPick }) => {
@@ -65,15 +65,15 @@ const DesignPick = ({ onPick }) => {
   }, [q, show]);
   return (
     <div className="relative">
-      <Input placeholder="Pick from design register (pending, no line job)…" value={q} onFocus={() => setShow(true)} onBlur={() => setTimeout(() => setShow(false), 200)}
+      <Input placeholder="Pick from order list (orders without a line job)…" value={q} onFocus={() => setShow(true)} onBlur={() => setTimeout(() => setShow(false), 200)}
         onChange={e => setQ(e.target.value)} data-testid="job-design-register-search" />
       {show && (
         <div className="absolute z-50 mt-1 w-full bg-white border border-zinc-200 rounded-sm shadow-lg max-h-56 overflow-auto" data-testid="job-design-register-list">
           {hits.map(d => (
             <button key={d.id} type="button" onMouseDown={() => { onPick(d); setQ(''); setShow(false); }} data-testid={`job-design-hit-${d.id}`}
-              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-50"><b className="font-mono">{d.lot_no}</b> · {d.design_no}{d.colourway ? ` · ${d.colourway}` : ''} · {d.party} · {Math.round(d.balance)} m · {d.status}</button>
+              className="w-full text-left px-3 py-1.5 text-xs hover:bg-zinc-50">{d.po_no && <b className="font-mono">{d.po_no} · </b>}{d.design_no}{d.colourway ? ` · ${d.colourway}` : ''} · {d.party} · {Math.round(d.balance)} m · {d.status}</button>
           ))}
-          {!hits.length && <div className="px-3 py-2 text-xs text-zinc-400">No pending designs without a line job.</div>}
+          {!hits.length && <div className="px-3 py-2 text-xs text-zinc-400">No orders without a line job.</div>}
         </div>
       )}
     </div>
@@ -142,7 +142,7 @@ export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved
           <div className="space-y-3">
             {form.design_id ? (
               <div className="flex items-center justify-between text-xs border border-emerald-200 bg-emerald-50 rounded-sm px-3 py-2" data-testid="job-linked-design">
-                <span>From design register: <b>{form.design_label}</b></span>
+                <span>From order list: <b>{form.design_label}</b></span>
                 {!prefill?.design_id && <button type="button" className="underline text-zinc-600" onClick={() => setForm(f => ({ ...blank(machines), route: f.route }))} data-testid="job-design-clear">Change</button>}
               </div>
             ) : prefill?.enquiry_id ? (
