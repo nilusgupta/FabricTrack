@@ -1,0 +1,37 @@
+{
+  "summary": "Tested that fabric line stage edits now reach existing line jobs, in the backend (9 pytest cases) and the UI (admin edits a fabric's stages, saves, checks the toast, then checks Line jobs list/detail; regression check on New line job). The core flow works: jobs_updated is correct, done and in-progress stages keep their id and status, the remaining stages follow the new route, fabric matching ignores case and spaces, saving the same stages again returns 0, and jobs of other fabrics and completed jobs are left alone. The toast and job detail are correct, and New line job still auto-picks the fabric stages. Found 2 re-planning bugs (backend 7/9 pass).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST/PUT /api/ppt/templates -> _apply_route_to_jobs", "issue": "A job whose start_date is in the future gets pulled back to today. _schedule(job, keep, first) is called with first = date.today() (or the end of the previous stage plus lead time), which ignores job.start_date. Reproduced: job start 2027-01-02 was re-planned to start 2026-12-03. _replan uses max(start_date, today), but this path does not.", "priority": "HIGH"},
+      {"endpoint": "POST/PUT /api/ppt/templates -> _apply_route_to_jobs", "issue": "The job's own removed stages still use up machine capacity while the new stages are planned. The new ops get new ids, so the old ops are not in _schedule's exclude set, and _loads() reads the old ops from the DB (the job is not saved yet). Reproduced: a TEST machine with capacity 100 and a 100 m job on it; changing the route to [M, Steamer] moved stage 1 from 2026-12-03 to 2026-12-04. On real machines this pushes re-planned jobs later than needed. Fix: exclude the job's old op ids too, e.g. pass {o['id'] for o in old_ops[keep:]} when computing loads, or save the job without the old ops first.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST/PUT /api/ppt/templates", "issue": "These only call get_current_user, while DELETE needs admin. Now that saving a template rewrites and re-plans every matching line job, any logged-in user can change all the jobs of a fabric. Consider require_admin."},
+      {"endpoint": "_apply_route_to_jobs fabric match", "issue": "The backend matches the fabric exactly (regex ^fabric$, ignoring case). The frontend JobFormDialog.matchTemplate also falls back to a substring match (the template fabric inside the job fabric). So a job created as 'Cotton Drill' that used the 'Cotton' stages will not be updated when 'Cotton' is edited. The two should use the same matching."},
+      {"endpoint": "_apply_route_to_jobs", "issue": "Edge case: if the new route only holds machines/processes the job has already finished, nothing is left to plan and the job silently becomes 'completed'. Consider whether that is intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration28_fabric_stages_push_to_jobs.py", "/app/backend/tests/ui28_setup.py", "/app/test_reports/pytest/pytest_iter28.xml"],
+  "action_items": [
+    "In _apply_route_to_jobs, start the forward plan at max(today, job start_date, previous stage end + lead).",
+    "In _apply_route_to_jobs, leave the replaced (old) ops' planned loads out when scheduling the new ops.",
+    "Optional: require admin for template create/update; make the backend fabric match the same as the frontend matchTemplate."
+  ],
+  "critical_code_review_comments": [
+    "_apply_route_to_jobs: first = date.today() ignores job.start_date (failing test test_future_start_date_respected).",
+    "_apply_route_to_jobs: the loads exclude set only holds the new op ids, so the job's own deleted ops still use capacity (failing test test_own_old_stage_load_not_blocking).",
+    "The update loop runs once per fabric, and FabricStagesTab.save sends one PUT/POST per fabric in sequence. That is fine for small numbers, but every saved fabric reloads machines and holidays for each job."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration28_fabric_stages_push_to_jobs.py", "/app/backend/tests/ui28_setup.py"],
+  "success_rate": {"backend": "78% (7/9)", "frontend": "100%"},
+  "seed_data_creation": "None left behind. All TEST_ templates, jobs and the TEST machine were deleted by id. No Cotton template was created, and Cotton jobs PPT-0276/0277 were not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest backend/tests/test_iteration28_fabric_stages_push_to_jobs.py -p no:xdist -o addopts=''. UI: route-add-select (native select of machine ids), fabric-stages-save-btn, edit-fabric-stages-{tplId}, planner-tab-jobs, jobs-search, job-row-{id}, job-op-{id}. Order list Stages progress was not re-checked for an enquiry-linked job, to avoid changing real enquiries (PO okay was not run). The only templates currently in the DB are '60s Camric'.",
+  "rca of the issue": "Original bug: saving templates did not touch ppt_jobs. The fix (_apply_route_to_jobs) works but has the 2 scheduling bugs above."
+}

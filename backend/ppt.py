@@ -203,11 +203,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             out.append({"date": d.isoformat(), "metres": remaining})
         return out
 
-    async def _schedule(job, from_seq=0, first_date: Optional[date] = None, machine_override=None):
+    async def _schedule(job, from_seq=0, first_date: Optional[date] = None, machine_override=None, exclude_ids=frozenset()):
         machines = {m["id"]: m for m in await _machines()}
         holidays = await _holiday_map()
         ops = job["ops"]
-        loads = await _loads({o["id"] for o in ops[from_seq:] if o["status"] != "done"})
+        loads = await _loads({o["id"] for o in ops[from_seq:] if o["status"] != "done"} | set(exclude_ids))
         start = _d(job["start_date"])
         prev_end = _op_end(ops[from_seq - 1]) if from_seq > 0 else None
         prev_lead = _lead(machines, ops[from_seq - 1]) if from_seq > 0 else timedelta(days=1)
@@ -622,7 +622,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             return 0
         machines = {m["id"]: m for m in await _machines()}
         changed = 0
-        for job in await db.ppt_jobs.find({"source": {"$ne": "print_run"}, "fabric_type": {"$regex": f"^\\s*{re.escape(fabric)}\\s*$", "$options": "i"}}, {"_id": 0}).to_list(5000):
+        exact = {(t.get("fabric_type") or t.get("name") or "").strip().lower() for t in await db.ppt_templates.find({}, {"_id": 0, "fabric_type": 1, "name": 1}).to_list(1000)}
+        for job in await db.ppt_jobs.find({"source": {"$ne": "print_run"}, "fabric_type": {"$regex": re.escape(fabric), "$options": "i"}}, {"_id": 0}).to_list(5000):
+            jf = (job.get("fabric_type") or "").strip().lower()
+            if jf != fabric and jf in exact:
+                continue
             ops = job["ops"]
             if ops and all(o["status"] == "done" for o in ops):
                 continue
@@ -635,19 +639,20 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                     idx = next((i for i, mid in enumerate(rest) if (machines.get(mid, {}).get("process") or "").strip().lower() == proc), None)
                 if idx is not None:
                     rest = rest[idx + 1:]
-            if [o["machine_id"] for o in ops[keep:]] == rest:
+            if [o["machine_id"] for o in ops[keep:]] == rest or not rest:
                 continue
+            old_ids = {o["id"] for o in ops[keep:]}
             job["ops"] = ops[:keep] + [{"id": secrets.token_hex(6), "seq": 0, "machine_id": mid, "status": "planned", "planned": [],
                                         "actual_metres": 0, "remarks": "", "updated_at": "", "updated_by": ""} for mid in rest]
             for i, o in enumerate(job["ops"]):
                 o["seq"] = i
             if keep < len(job["ops"]):
                 prev = job["ops"][keep - 1] if keep else None
-                first = date.today()
+                first = max(date.today(), _d(job["start_date"]))
                 if prev and _op_end(prev):
                     end = min(_op_end(prev), date.today()) if prev["status"] == "done" else _op_end(prev)
                     first = max(first, end + _lead(machines, prev))
-                await _schedule(job, keep, first)
+                await _schedule(job, keep, first, exclude_ids=old_ids)
             job["plan_mode"] = ""
             await _save(job)
             changed += 1
@@ -655,7 +660,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.post("/templates")
     async def create_template(body: TemplateIn, request: Request):
-        user = await get_current_user(request)
+        user = await require_admin(request)
         _clean_template(body)
         await _check_machine_ids(body.route)
         await _drop_same_fabric(body)
@@ -666,7 +671,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.put("/templates/{tpl_id}")
     async def update_template(tpl_id: str, body: TemplateIn, request: Request):
-        await get_current_user(request)
+        await require_admin(request)
         _clean_template(body)
         await _check_machine_ids(body.route)
         if not await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 1}):

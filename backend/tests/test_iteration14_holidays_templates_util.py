@@ -181,14 +181,16 @@ class TestTemplates:
     def test_crud_and_validation(self, admin, user, st, machines):
         m1, m2 = machines
         body = {"name": f"TEST_tpl_{TAG}", "fabric_type": "TESTcotton", "quality": "60s", "route": [m1["id"], m2["id"]]}
-        r = user.post(f"{API}/templates", json=body)
+        assert user.post(f"{API}/templates", json=body).status_code in (401, 403)
+        r = admin.post(f"{API}/templates", json=body)
         assert r.status_code == 200, r.text
         t = r.json()
         st["templates"].append(t["id"])
         assert t["route"] == [m1["id"], m2["id"]] and "_id" not in t
         assert any(x["id"] == t["id"] for x in admin.get(f"{API}/templates").json())
         assert admin.post(f"{API}/templates", json={**body, "name": f"TEST_e_{TAG}", "route": []}).status_code == 422
-        u = user.put(f"{API}/templates/{t['id']}", json={**body, "route": [m2["id"]], "quality": "40s"})
+        assert user.put(f"{API}/templates/{t['id']}", json={**body, "route": [m2["id"]]}).status_code in (401, 403)
+        u = admin.put(f"{API}/templates/{t['id']}", json={**body, "route": [m2["id"]], "quality": "40s"})
         assert u.status_code == 200 and u.json()["route"] == [m2["id"]] and u.json()["quality"] == "40s"
         assert admin.put(f"{API}/templates/nonexistent", json={**body, "name": f"TEST_zz_{TAG}"}).status_code == 404
         # Same fabric saved again replaces the older row (one set of line stages per fabric).
