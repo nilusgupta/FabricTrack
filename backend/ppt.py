@@ -346,6 +346,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]
+            if search.strip().lstrip("#").isdigit():
+                q["$or"].append({"enquiry_number": int(search.strip().lstrip("#"))})
         jobs = await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000))
         today = date.today()
         jobs = [_job_summary(j, today) for j in jobs]

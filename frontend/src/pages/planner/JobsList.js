@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../lib/api';
 import { Input } from '../../components/ui/input';
 import { Plus, Search } from 'lucide-react';
@@ -39,7 +39,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-zinc-400" />
-          <Input placeholder="Search job, design, customer…" value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-9" data-testid="jobs-search" />
+          <Input placeholder="Search job, enquiry #, design, customer…" value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-9" data-testid="jobs-search" />
         </div>
         <div className="flex flex-wrap gap-1">
           {FILTERS.map(([k, l]) => (
@@ -47,18 +47,21 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
               className={`text-xs px-2.5 py-1 border rounded-sm transition-colors ${status === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>{l}</button>
           ))}
         </div>
-        <span className="text-xs text-zinc-500 ml-auto">Print runs from the Daily print plan appear here automatically.</span>
+        <span className="text-xs text-zinc-500 ml-auto">PO okay creates line jobs automatically.</span>
         <Button size="sm" className="rounded-sm" onClick={() => setCreating(true)} disabled={!machines.length} data-testid="new-job-btn"><Plus className="w-4 h-4 mr-1" /> New line job</Button>
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-zinc-100 text-zinc-600">
-            <tr>{['Job', 'Design', 'Customer / Fabric', 'Metres', 'Stages', 'Start', 'Due', 'Projected', 'Status'].map(h => <th key={h} className="text-left font-semibold px-3 py-2 whitespace-nowrap">{h}</th>)}</tr>
+            <tr>{['Job', 'Enquiry', 'Design', 'Customer / Fabric', 'Metres', 'Stages', 'Start', 'Due', 'Projected', 'Status'].map(h => <th key={h} className="text-left font-semibold px-3 py-2 whitespace-nowrap">{h}</th>)}</tr>
           </thead>
           <tbody>
             {jobs.map(j => (
               <tr key={j.id} onClick={() => setOpenId(j.id)} className="border-t border-zinc-100 hover:bg-amber-50/40 cursor-pointer" data-testid={`job-row-${j.id}`}>
                 <td className="px-3 py-2 font-mono text-zinc-600 whitespace-nowrap">{j.job_no}</td>
+                <td className="px-3 py-2 whitespace-nowrap" data-testid={`job-enquiry-${j.id}`}>{j.enquiry_id && j.enquiry_number
+                  ? <Link to={`/enquiries/${j.enquiry_id}`} onClick={e => e.stopPropagation()} className="font-semibold underline underline-offset-2 text-zinc-800">#{j.enquiry_number}</Link>
+                  : <span className="text-zinc-400">—</span>}</td>
                 <td className="px-3 py-2"><div className="flex items-center gap-2">{j.image_path && <EnquiryThumbnail imagePath={j.image_path} />}<b className="text-zinc-800">{j.design_no}</b>{j.priority === 'high' && <span className="text-[9px] font-bold text-rose-600 uppercase">High</span>}</div></td>
                 <td className="px-3 py-2 text-zinc-600">{j.customer_name || '—'}<span className="block text-[10px] text-zinc-400">{j.fabric_type || '—'}</span></td>
                 <td className="px-3 py-2 tabular-nums">{j.metres}</td>
@@ -69,7 +72,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
                 <td className="px-3 py-2"><StatusPill status={j.status} job testId={`job-status-${j.id}`} /></td>
               </tr>
             ))}
-            {jobs.length === 0 && <tr><td colSpan={9} className="px-3 py-10 text-center text-zinc-400">{machines.length ? 'No line jobs yet — add a run in the Daily print plan or create a line job.' : 'Add machines first.'}</td></tr>}
+            {jobs.length === 0 && <tr><td colSpan={10} className="px-3 py-10 text-center text-zinc-400">{machines.length ? 'No line jobs yet — do PO okay on an enquiry or create a line job.' : 'Add machines first.'}</td></tr>}
           </tbody>
         </table>
       </div>
