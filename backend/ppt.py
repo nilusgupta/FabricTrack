@@ -96,6 +96,16 @@ class OpMove(BaseModel):
     cascade: bool = True
 
 
+TRACKED = {"design_no": "Design no", "due_date": "Delivery date"}
+
+
+def _log_changes(job, upd, user, via):
+    for k, label in TRACKED.items():
+        if k in upd and (upd[k] or "") != (job.get(k) or ""):
+            job.setdefault("change_log", []).append({"field": label, "old": job.get(k) or "", "new": upd[k] or "",
+                                                     "by": user.get("name", ""), "at": _now(), "via": via})
+
+
 def _d(value: str) -> date:
     try:
         return date.fromisoformat(value[:10])
@@ -422,9 +432,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.put("/jobs/{job_id}")
     async def update_job(job_id: str, body: JobUpdate, request: Request):
-        await get_current_user(request)
+        user = await get_current_user(request)
         job = await _get_job(job_id)
-        job.update({k: v for k, v in body.model_dump().items() if v is not None})
+        upd = {k: v for k, v in body.model_dump().items() if v is not None}
+        _log_changes(job, upd, user, "Line job")
+        job.update(upd)
         return await _save(job)
 
     async def _replan(job):

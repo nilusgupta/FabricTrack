@@ -1003,9 +1003,9 @@ async def _design_no_of(enq):
             return v
     return (enq.get("style_no") or "").strip()
 
-async def _sync_enquiry_to_planner(old, new):
+async def _sync_enquiry_to_planner(old, new, user):
     """Push enquiry edits (design no, customer, PO no, delivery date) to its order-list designs and line jobs."""
-    from ppt import _job_summary
+    from ppt import _job_summary, _log_changes
     eid = new["id"]
     designs = await db.pp_designs.find({"enquiry_id": eid}, {"_id": 0, "id": 1, "design_no": 1}).to_list(500)
     jobs = await db.ppt_jobs.find({"enquiry_id": eid}, {"_id": 0}).to_list(500)
@@ -1045,6 +1045,7 @@ async def _sync_enquiry_to_planner(old, new):
             upd["design_no"] = new_dn
         if not upd:
             continue
+        _log_changes(j, upd, user, f"Enquiry #{new.get('enquiry_number', '')}")
         j.update(upd)
         _job_summary(j, today)
         await db.ppt_jobs.replace_one({"id": j["id"]}, j)
@@ -1188,7 +1189,7 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     for sid in changed_stage_ids:
         await check_auto_close_and_notify(enquiry_id, dept_name, sid, user)
     enquiry = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0})
-    enquiry["planner_sync"] = await _sync_enquiry_to_planner(existing, enquiry)
+    enquiry["planner_sync"] = await _sync_enquiry_to_planner(existing, enquiry, user)
     return enquiry
 
 @api_router.delete("/enquiries/{enquiry_id}")

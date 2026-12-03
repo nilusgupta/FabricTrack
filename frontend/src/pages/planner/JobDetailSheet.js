@@ -8,6 +8,7 @@ import { OpDialog } from './OpDialog';
 import { fmtDay, opRange } from './plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 import { toast } from 'sonner';
+import { JobChangeHistory } from './JobChangeHistory';
 
 export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) => {
   const [open, setOpen] = useState(null);
@@ -80,6 +81,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
             )}
             {isAdmin && !isRun && <Button variant="outline" className="rounded-sm text-rose-600" onClick={remove} data-testid="job-delete-btn"><Trash2 className="w-4 h-4" /></Button>}
           </div>
+          <JobChangeHistory log={job.change_log} />
         </div>
         <OpDialog item={open} machines={machines} onClose={() => setOpen(null)} onSaved={onChanged} />
       </SheetContent>
