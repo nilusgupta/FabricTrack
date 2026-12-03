@@ -615,20 +615,22 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await get_current_user(request)
         return await db.ppt_templates.find({}, {"_id": 0}).sort("name", 1).to_list(500)
 
-    async def _apply_route_to_jobs(body: TemplateIn) -> int:
+    async def _apply_route_to_jobs(body: TemplateIn) -> Dict:
         # Push edited fabric line stages to existing line jobs of that fabric: started stages stay, the rest are replaced and re-planned forward.
         fabric = (body.fabric_type or body.name or "").strip().lower()
+        report = {"updated": [], "already_same": [], "completed": [], "own_stages": [], "nothing_left": []}
         if not fabric:
-            return 0
+            return report
         machines = {m["id"]: m for m in await _machines()}
-        changed = 0
         exact = {(t.get("fabric_type") or t.get("name") or "").strip().lower() for t in await db.ppt_templates.find({}, {"_id": 0, "fabric_type": 1, "name": 1}).to_list(1000)}
         for job in await db.ppt_jobs.find({"source": {"$ne": "print_run"}, "fabric_type": {"$regex": re.escape(fabric), "$options": "i"}}, {"_id": 0}).to_list(5000):
             jf = (job.get("fabric_type") or "").strip().lower()
             if jf != fabric and jf in exact:
+                report["own_stages"].append(job["job_no"])
                 continue
             ops = job["ops"]
             if ops and all(o["status"] == "done" for o in ops):
+                report["completed"].append(job["job_no"])
                 continue
             keep = max((i for i, o in enumerate(ops) if o["status"] != "planned" or o.get("actual_metres", 0) > 0), default=-1) + 1
             rest = list(body.route)
@@ -639,7 +641,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                     idx = next((i for i, mid in enumerate(rest) if (machines.get(mid, {}).get("process") or "").strip().lower() == proc), None)
                 if idx is not None:
                     rest = rest[idx + 1:]
-            if [o["machine_id"] for o in ops[keep:]] == rest or not rest:
+            if not rest:
+                report["nothing_left"].append(job["job_no"])
+                continue
+            if [o["machine_id"] for o in ops[keep:]] == rest:
+                report["already_same"].append(job["job_no"])
                 continue
             old_ids = {o["id"] for o in ops[keep:]}
             job["ops"] = ops[:keep] + [{"id": secrets.token_hex(6), "seq": 0, "machine_id": mid, "status": "planned", "planned": [],
@@ -655,8 +661,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 await _schedule(job, keep, first, exclude_ids=old_ids)
             job["plan_mode"] = ""
             await _save(job)
-            changed += 1
-        return changed
+            report["updated"].append(job["job_no"])
+        return report
 
     @router.post("/templates")
     async def create_template(body: TemplateIn, request: Request):
@@ -667,7 +673,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_by": user.get("name", ""), "created_at": _now()}
         await db.ppt_templates.insert_one(doc)
         doc.pop("_id", None)
-        return {**doc, "jobs_updated": await _apply_route_to_jobs(body)}
+        rep = await _apply_route_to_jobs(body)
+        return {**doc, "jobs_updated": len(rep["updated"]), "jobs_report": rep}
 
     @router.put("/templates/{tpl_id}")
     async def update_template(tpl_id: str, body: TemplateIn, request: Request):
@@ -680,7 +687,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         res = await db.ppt_templates.update_one({"id": tpl_id}, {"$set": body.model_dump()})
         if not res.matched_count:
             raise HTTPException(status_code=404, detail="Template not found")
-        return {**(await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})), "jobs_updated": await _apply_route_to_jobs(body)}
+        rep = await _apply_route_to_jobs(body)
+        return {**(await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})), "jobs_updated": len(rep["updated"]), "jobs_report": rep}
 
     @router.delete("/templates/{tpl_id}")
     async def delete_template(tpl_id: str, request: Request):

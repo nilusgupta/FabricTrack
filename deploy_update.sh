@@ -32,8 +32,13 @@ yarn install --frozen-lockfile
 yarn build
 
 echo ">> Restarting services"
-PROG=$(sudo supervisorctl status | awk '{print $1}' | grep -E '^(fabrictrack-backend|backend)$' | head -1)
-sudo supervisorctl restart "${PROG:-fabrictrack-backend}"
+PROGS=$(sudo supervisorctl status | awk '{print $1}' | grep -iE 'backend|fabrictrack|uvicorn|api' || true)
+if [ -z "$PROGS" ]; then
+  echo "!! Could not find the backend in supervisor. Programs found:"; sudo supervisorctl status
+  echo "!! Restart it yourself: sudo supervisorctl restart <name>"; exit 1
+fi
+for P in $PROGS; do echo "   restarting $P"; sudo supervisorctl restart "$P"; done
+sudo supervisorctl status
 sudo nginx -t && sudo systemctl reload nginx
 
 sleep 5

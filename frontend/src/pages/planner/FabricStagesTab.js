@@ -36,12 +36,47 @@ const FabricPicker = ({ fabrics, selected, owner, onChange }) => {
   );
 };
 
+const RESULT_ROWS = [
+  ['updated', 'Updated and re-planned from today', 'text-emerald-700'],
+  ['already_same', 'Already on these stages', 'text-zinc-600'],
+  ['completed', 'Completed – not changed', 'text-zinc-500'],
+  ['own_stages', 'Fabric has its own line stages – not changed', 'text-zinc-500'],
+  ['nothing_left', 'No stages left to plan – not changed', 'text-amber-700'],
+];
+
+const JobsResult = ({ result, onClose }) => (
+  <Dialog open={!!result} onOpenChange={o => !o && onClose()}>
+    <DialogContent className="max-w-md rounded-sm" data-testid="fabric-stages-result">
+      <DialogHeader><DialogTitle>Existing line jobs</DialogTitle></DialogHeader>
+      {result?.oldServer ? (
+        <p className="text-sm text-rose-700" data-testid="fabric-stages-old-server">The server is still running the old backend, so existing jobs were not updated. Restart the backend on the server, then save again.</p>
+      ) : result && !result.matched ? (
+        <div className="space-y-2 text-sm" data-testid="fabric-stages-no-match">
+          <p>No line jobs use the fabric {result.fabrics.map(f => <b key={f}>"{f}" </b>)}.</p>
+          <p className="text-xs text-zinc-500">A job is updated when its fabric matches the fabric name here. Fabric names on open line jobs:</p>
+          <div className="flex flex-wrap gap-1">{result.openFabrics.length ? result.openFabrics.map(f => <span key={f} className="text-xs px-1.5 py-0.5 border border-zinc-300 rounded-sm">{f}</span>) : <span className="text-xs text-zinc-400">none</span>}</div>
+        </div>
+      ) : result && (
+        <div className="space-y-2" data-testid="fabric-stages-report">
+          {RESULT_ROWS.filter(([k]) => result.rep[k].length).map(([k, label, cls]) => (
+            <div key={k} data-testid={`fabric-stages-report-${k}`}>
+              <div className={`text-sm font-semibold ${cls}`}>{label} ({result.rep[k].length})</div>
+              <div className="text-xs font-mono text-zinc-600 break-words">{result.rep[k].join(', ')}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </DialogContent>
+  </Dialog>
+);
+
 // Line stages per fabric type (stored as route templates). Fabrics with the same stages are shown and edited together.
 export default function FabricStagesTab({ machines, isAdmin }) {
   const [rows, setRows] = useState([]);
   const [fabrics, setFabrics] = useState([]);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState(null);
   const byId = Object.fromEntries(machines.map(m => [m.id, m.name]));
   const load = useCallback(async () => { setRows((await api.get('/ppt/templates')).data); }, []);
   useEffect(() => { load(); api.get('/fabric-types').then(r => setFabrics(r.data.map(x => x.name))); }, [load]);
@@ -59,15 +94,24 @@ export default function FabricStagesTab({ machines, isAdmin }) {
     setBusy(true);
     try {
       const chosen = new Set(form.fabrics.map(key));
-      let jobs = 0;
+      const rep = { updated: [], already_same: [], completed: [], own_stages: [], nothing_left: [] };
+      let oldServer = false;
       for (const f of form.fabrics) {
         const body = { name: f, fabric_type: f, quality: '', route: form.route };
         const t = owner[key(f)];
         const r = t ? await api.put(`/ppt/templates/${t.id}`, body) : await api.post('/ppt/templates', body);
-        jobs += r.data.jobs_updated || 0;
+        if (!r.data.jobs_report) oldServer = true;
+        Object.keys(rep).forEach(k => rep[k].push(...(r.data.jobs_report?.[k] || [])));
       }
+      const matched = Object.values(rep).reduce((t, l) => t + l.length, 0);
+      let open = [];
+      if (!matched && !oldServer) {
+        const jobs = (await api.get('/ppt/jobs')).data.filter(j => j.source !== 'print_run' && j.status !== 'completed');
+        open = [...new Set(jobs.map(j => (j.fabric_type || '').trim()).filter(Boolean))].sort();
+      }
+      setResult({ rep, oldServer, matched, fabrics: form.fabrics, openFabrics: open });
       for (const t of form.original) if (!chosen.has(key(t.fabric_type || t.name))) await api.delete(`/ppt/templates/${t.id}`);
-      toast.success(`Line stages saved for ${form.fabrics.length} fabric(s)`, { description: jobs ? `${jobs} existing line job(s) updated and re-planned from today` : 'No existing line jobs needed changes' }); setForm(null); load();
+      toast.success(`Line stages saved for ${form.fabrics.length} fabric(s)`); setForm(null); load();
     } catch (err) {
       const d = err.response?.data?.detail;
       toast.error(Array.isArray(d) ? d.map(x => x.msg).join(', ') : d || 'Failed to save'); load();
@@ -109,6 +153,7 @@ export default function FabricStagesTab({ machines, isAdmin }) {
         ))}
         {!groups.length && <div className="px-3 py-8 text-center text-sm text-zinc-400">No fabric line stages yet.</div>}
       </div>
+      <JobsResult result={result} onClose={() => setResult(null)} />
       <Dialog open={!!form} onOpenChange={o => !o && setForm(null)}>
         <DialogContent className="max-w-lg rounded-sm max-h-[90vh] overflow-y-auto" data-testid="fabric-stages-dialog">
           <DialogHeader><DialogTitle>{form?.original.length ? 'Edit line stages' : 'Line stages for fabrics'}</DialogTitle></DialogHeader>
