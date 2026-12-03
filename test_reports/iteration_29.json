@@ -1,0 +1,25 @@
+{
+  "summary": "Retested the 5 fixes from iteration 28 for fabric line stages reaching existing line jobs. Backend: 35/35 pass across the iteration 28 suite (now 9/9; both HIGH bugs fixed), the new iteration 29 suite (6 tests: non-admin 403 on template POST/PUT, a 'X Drill' job updated by a 'X' template edit, an exact 'X Drill' template stops 'X' edits from touching it, job left unchanged when nothing is left to plan, a future start_date is kept for every stage, a past start is re-planned from today) and the template regressions in iterations 14 and 23. UI: admin edited a TEST fabric's line stages (added Steamer) in PPT Setup. The toast said '1 existing line job(s) updated and re-planned from today'. In Line jobs, the job showed 4 stages with stage 1 still DONE and the 3 new stages planned for 03/04/05/06 Dec.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "_apply_route_to_jobs fabric match", "issue": "Edge case: if a job's fabric contains two template fabrics (e.g. job 'Cotton Drill' with templates 'Cotton' and 'Drill', and no exact 'Cotton Drill'), the backend applies edits from both templates. The frontend matchTemplate only picks the first one by name. The frontend also matches on fabric_type only, while the backend falls back to name. Rare, and only if such templates exist."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iteration28_fabric_stages_push_to_jobs.py", "/app/backend/tests/test_iteration29_fabric_stages_fixes.py", "/app/backend/tests/ui28_setup.py", "/app/test_reports/pytest/pytest_iter29.xml"],
+  "action_items": [
+    "Optional: make the multi-substring-match case the same in the backend and frontend (pick one template, as the frontend does)."
+  ],
+  "critical_code_review_comments": [
+    "The fixes are correct: first = max(today, start_date, prev end + lead); exclude_ids=old_ids; require_admin on POST/PUT; a substring regex with an exact-template guard; 'not rest' leads to skip.",
+    "fabric_type $regex substring scan over ppt_jobs has no index use. That is fine at the current data size.",
+    "6 leftover users named test_ppt14_*@example.com, from earlier runs (not this run), are in the users collection. They were not deleted because they were not created here."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration29_fabric_stages_fixes.py"],
+  "success_rate": {"backend": "100% (35/35)", "frontend": "100%"},
+  "seed_data_creation": "None left. All TEST_ templates, jobs and the TEST user created in this run were deleted by id, and the UI TEST_UI28 template and job PPT-0331 were deleted. The real '60s Camric' template was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest backend/tests/test_iteration28_fabric_stages_push_to_jobs.py backend/tests/test_iteration29_fabric_stages_fixes.py -p no:xdist -o addopts=''. UI helper: python3 backend/tests/ui28_setup.py setup|show <job>|cleanup <job_ids>. Selectors: planner-tab-fabric-stages, edit-fabric-stages-{tplId}, route-add-select (native select), fabric-stages-save-btn, planner-tab-jobs, jobs-search, job-row-{id}, job-op-{id}."
+}
