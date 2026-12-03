@@ -59,13 +59,15 @@ export default function FabricStagesTab({ machines, isAdmin }) {
     setBusy(true);
     try {
       const chosen = new Set(form.fabrics.map(key));
+      let jobs = 0;
       for (const f of form.fabrics) {
         const body = { name: f, fabric_type: f, quality: '', route: form.route };
         const t = owner[key(f)];
-        if (t) await api.put(`/ppt/templates/${t.id}`, body); else await api.post('/ppt/templates', body);
+        const r = t ? await api.put(`/ppt/templates/${t.id}`, body) : await api.post('/ppt/templates', body);
+        jobs += r.data.jobs_updated || 0;
       }
       for (const t of form.original) if (!chosen.has(key(t.fabric_type || t.name))) await api.delete(`/ppt/templates/${t.id}`);
-      toast.success(`Line stages saved for ${form.fabrics.length} fabric(s)`); setForm(null); load();
+      toast.success(`Line stages saved for ${form.fabrics.length} fabric(s)`, { description: jobs ? `${jobs} existing line job(s) updated and re-planned from today` : 'No existing line jobs needed changes' }); setForm(null); load();
     } catch (err) {
       const d = err.response?.data?.detail;
       toast.error(Array.isArray(d) ? d.map(x => x.msg).join(', ') : d || 'Failed to save'); load();
@@ -87,7 +89,7 @@ export default function FabricStagesTab({ machines, isAdmin }) {
   return (
     <div className="space-y-3" data-testid="fabric-stages-tab">
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-zinc-500">Line stages for each fabric type. Tick several fabrics that run on the same stages. New line jobs (and PO okay) use these; other fabrics use one stage per process.</p>
+        <p className="text-sm text-zinc-500">Line stages for each fabric type. Tick several fabrics that run on the same stages. New and existing line jobs (not-yet-done stages) follow these; other fabrics use one stage per process.</p>
         {isAdmin && <Button size="sm" className="rounded-sm shrink-0" onClick={() => setForm({ fabrics: [], route: [], original: [] })} data-testid="add-fabric-stages-btn"><Plus className="w-4 h-4 mr-1" /> Add line stages</Button>}
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white divide-y divide-zinc-100">
