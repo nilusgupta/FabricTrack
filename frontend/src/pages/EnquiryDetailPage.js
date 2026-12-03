@@ -266,8 +266,9 @@ export default function EnquiryDetailPage() {
         form.image_path = uploadRes.data.path;
         setImageFile(null);
       }
-      await api.put(`/enquiries/${id}`, form);
-      toast.success('Enquiry updated');
+      const { data: saved } = await api.put(`/enquiries/${id}`, form);
+      const sync = saved?.planner_sync;
+      toast.success('Enquiry updated', sync?.changed?.length ? { description: `Updated ${sync.changed.join(', ')} on ${sync.designs} order-list design(s) and ${sync.jobs} line job(s)` } : undefined);
       goBack();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to update');

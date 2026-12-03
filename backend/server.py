@@ -993,6 +993,64 @@ async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File
         created.append({k: v for k, v in enquiry_doc.items() if k != "_id"})
     return {"created": len(created), "enquiries": created}
 
+def _sv_text(v):
+    return (v.get("value", "") if isinstance(v, dict) else str(v or "")).strip()
+
+async def _design_no_of(enq):
+    for st in await db.stages.find({"name": {"$regex": r"design\s*no", "$options": "i"}}, {"_id": 0, "id": 1}).to_list(20):
+        v = _sv_text((enq.get("stage_values") or {}).get(st["id"]))
+        if v:
+            return v
+    return (enq.get("style_no") or "").strip()
+
+async def _sync_enquiry_to_planner(old, new):
+    """Push enquiry edits (design no, customer, PO no, delivery date) to its order-list designs and line jobs."""
+    from ppt import _job_summary
+    eid = new["id"]
+    designs = await db.pp_designs.find({"enquiry_id": eid}, {"_id": 0, "id": 1, "design_no": 1}).to_list(500)
+    jobs = await db.ppt_jobs.find({"enquiry_id": eid}, {"_id": 0}).to_list(500)
+    if not designs and not jobs:
+        return {}
+    d_set, j_set, changed = {}, {}, []
+    if (new.get("customer_name") or "") != (old.get("customer_name") or ""):
+        d_set["party"] = j_set["customer_name"] = new.get("customer_name") or ""
+        changed.append("customer")
+    if (new.get("po_no") or "") != (old.get("po_no") or ""):
+        d_set["po_no"] = new.get("po_no") or ""
+        changed.append("PO no")
+    if (new.get("po_del_date") or "") != (old.get("po_del_date") or ""):
+        d_set["delivery_date"] = j_set["due_date"] = new.get("po_del_date") or ""
+        changed.append("delivery date")
+    old_dn, new_dn = await _design_no_of(old), await _design_no_of(new)
+    dn_ids, dn_jobs = set(), set()
+    if new_dn and old_dn.lower() != new_dn.lower():
+        dn_ids = {d["id"] for d in designs if d["design_no"].strip().lower() == old_dn.lower()}
+        if not dn_ids and len(designs) == 1:
+            dn_ids = {designs[0]["id"]}
+        dn_jobs = {j["id"] for j in jobs if j.get("design_id") in dn_ids
+                   or j.get("design_no", "").strip().lower() == old_dn.lower() or (len(jobs) == 1 and not designs)}
+        if dn_ids or dn_jobs:
+            changed.append("design no")
+    if not changed:
+        return {}
+    if d_set:
+        await db.pp_designs.update_many({"enquiry_id": eid}, {"$set": d_set})
+    if dn_ids:
+        await db.pp_designs.update_many({"id": {"$in": list(dn_ids)}}, {"$set": {"design_no": new_dn}})
+    today = datetime.now(timezone.utc).date()
+    n_jobs = 0
+    for j in jobs:
+        upd = dict(j_set)
+        if j["id"] in dn_jobs:
+            upd["design_no"] = new_dn
+        if not upd:
+            continue
+        j.update(upd)
+        _job_summary(j, today)
+        await db.ppt_jobs.replace_one({"id": j["id"]}, j)
+        n_jobs += 1
+    return {"changed": changed, "designs": len(dn_ids) if d_set == {} else len(designs), "jobs": n_jobs}
+
 @api_router.put("/enquiries/{enquiry_id}")
 async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     user = await get_current_user(request)
@@ -1130,6 +1188,7 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     for sid in changed_stage_ids:
         await check_auto_close_and_notify(enquiry_id, dept_name, sid, user)
     enquiry = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0})
+    enquiry["planner_sync"] = await _sync_enquiry_to_planner(existing, enquiry)
     return enquiry
 
 @api_router.delete("/enquiries/{enquiry_id}")

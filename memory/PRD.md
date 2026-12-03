@@ -286,3 +286,4 @@
 - 2026-12-03: Line jobs list: Enquiry # column (link to enquiry), search by enquiry number.
 - 2026-12-03: BUG FIX: editing Fabric line stages now updates existing line jobs of that fabric (exact, or substring when no exact template): started/done stages kept, remaining stages replaced, re-planned forward from max(today, start, prev end+lead), own old stages excluded from capacity; returns jobs_updated (toast). Template POST/PUT admin-only. Tested iteration_28/29 (35/35).
 - 2026-12-03: Fabric line stages save shows result dialog (jobs_report: updated/already_same/completed/own_stages/nothing_left), no-match shows fabric names on open jobs, old-server warning. deploy_update.sh restarts any supervisor program matching backend|fabrictrack|uvicorn|api.
+- 2026-12-03: Enquiry edits (design no via 'Design No' stage or style no, customer, PO no, delivery date) sync to linked pp_designs + ppt_jobs; PUT /api/enquiries returns planner_sync.
