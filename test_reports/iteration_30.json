@@ -1,0 +1,25 @@
+{
+  "summary": "Tested the jobs_report on template POST/PUT and the FabricStagesTab result dialog. Backend: 5 new tests plus the iteration 23/28/29 regression suites, 28/28 passed. Each report group (updated, already_same, completed, own_stages, nothing_left) returns the right job_no lists, jobs_updated == len(updated), and a fabric with no jobs returns all lists empty. UI as admin: editing a TEST fabric (added the Steamer stage) showed 'Updated and re-planned from today (1) PPT-0346'. Saving the same stages again showed 'Already on these stages (1)'. Saving a fabric that no job uses showed fabric-stages-no-match with the open job fabric names. The line job detail then showed the 3 new stages, re-planned from today. The live site was not touched. The fabric-stages-old-server warning was only checked by reading the code, because it needs an old backend.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "fabric-stages-no-match", "issues": ["Stray space before the period: 'No line jobs use the fabric \"X\" .' (each fabric <b> ends with a trailing space)"]}]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration30_fabric_stages_jobs_report.py", "/app/test_reports/pytest/pytest_iteration30.xml"],
+  "action_items": [
+    "Optional: remove the trailing space in the no-match fabric list (join the names with ', ')",
+    "On live (crm.ramanujgroup.com) the backend must be restarted with this code. Otherwise the new dialog shows the old-server warning, which helps confirm the cause."
+  ],
+  "critical_code_review_comments": [
+    "Matching is by substring: the template 'Cotton' also updates jobs with fabric 'Cotton Blend', and 'Coton Linen' never matches 'Cotton'. The no-match dialog now shows these names, but a typo-tolerant match is not done.",
+    "Open-fabrics list leaves out only status 'completed', so rejected and on-hold jobs' fabrics are still listed (minor).",
+    "If one group holds both 'X' and 'X Drill', the same job can show in both own_stages and updated across fabrics (cosmetic)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration30_fabric_stages_jobs_report.py"],
+  "success_rate": {"backend": "100% (28/28)", "frontend": "100% (4/4 flows)"},
+  "seed_data_creation": "TEST_RP_* and TEST_UI30 jobs and templates were created and all deleted by id. Only '60s Camric' and 'Cotton Drill' templates remain, as before.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Machine ids: SING 599afad2199127c1, PRE 099d26588185438d, PRN 8d64690a162aeff9, STM 6fcae6b2b5b114ea, WSH 3938baed9f391776. Run the suites with -p no:xdist since tests share module state. FabricStagesTab testids: edit-fabric-stages-{tplId}, route-add-select, route-remove-{i}, fabric-stages-save-btn, fabric-stages-result, fabric-stages-report-{key}, fabric-stages-no-match."
+}

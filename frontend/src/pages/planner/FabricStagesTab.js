@@ -52,7 +52,7 @@ const JobsResult = ({ result, onClose }) => (
         <p className="text-sm text-rose-700" data-testid="fabric-stages-old-server">The server is still running the old backend, so existing jobs were not updated. Restart the backend on the server, then save again.</p>
       ) : result && !result.matched ? (
         <div className="space-y-2 text-sm" data-testid="fabric-stages-no-match">
-          <p>No line jobs use the fabric {result.fabrics.map(f => <b key={f}>"{f}" </b>)}.</p>
+          <p>No line jobs use the fabric {result.fabrics.map(f => `"${f}"`).join(', ')}.</p>
           <p className="text-xs text-zinc-500">A job is updated when its fabric matches the fabric name here. Fabric names on open line jobs:</p>
           <div className="flex flex-wrap gap-1">{result.openFabrics.length ? result.openFabrics.map(f => <span key={f} className="text-xs px-1.5 py-0.5 border border-zinc-300 rounded-sm">{f}</span>) : <span className="text-xs text-zinc-400">none</span>}</div>
         </div>
