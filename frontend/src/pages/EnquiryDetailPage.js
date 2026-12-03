@@ -269,6 +269,7 @@ export default function EnquiryDetailPage() {
       const { data: saved } = await api.put(`/enquiries/${id}`, form);
       const sync = saved?.planner_sync;
       toast.success('Enquiry updated', sync?.changed?.length ? { description: `Updated ${sync.changed.join(', ')} on ${sync.designs} order-list design(s) and ${sync.jobs} line job(s)` } : undefined);
+      if (sync?.design_no_unmatched?.length) toast.warning(`Design no not changed on line jobs – none had the old number. Linked designs: ${sync.design_no_unmatched.join(', ')}. Change it on the line job itself.`, { duration: 10000 });
       goBack();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to update');

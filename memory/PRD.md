@@ -288,3 +288,4 @@
 - 2026-12-03: Fabric line stages save shows result dialog (jobs_report: updated/already_same/completed/own_stages/nothing_left), no-match shows fabric names on open jobs, old-server warning. deploy_update.sh restarts any supervisor program matching backend|fabrictrack|uvicorn|api.
 - 2026-12-03: Enquiry edits (design no via 'Design No' stage or style no, customer, PO no, delivery date) sync to linked pp_designs + ppt_jobs; PUT /api/enquiries returns planner_sync.
 - 2026-12-03: Line job change history (job.change_log: design no / delivery date, who, when, via enquiry or line job) shown in JobDetailSheet.
+- 2026-12-03: Design-no sync: prefers exact 'Design No' stage, space-insensitive match, falls back when all linked designs share one number, warns when no job matched.

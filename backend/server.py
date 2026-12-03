@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from bson import ObjectId
+import re
 import os
 import io
 import logging
@@ -997,11 +998,16 @@ def _sv_text(v):
     return (v.get("value", "") if isinstance(v, dict) else str(v or "")).strip()
 
 async def _design_no_of(enq):
-    for st in await db.stages.find({"name": {"$regex": r"design\s*no", "$options": "i"}}, {"_id": 0, "id": 1}).to_list(20):
+    stages = await db.stages.find({"name": {"$regex": r"design\s*no", "$options": "i"}}, {"_id": 0, "id": 1, "name": 1}).to_list(20)
+    stages.sort(key=lambda st: not re.fullmatch(r"\s*design\s*no\.?\s*", st["name"], re.I))
+    for st in stages:
         v = _sv_text((enq.get("stage_values") or {}).get(st["id"]))
         if v:
             return v
     return (enq.get("style_no") or "").strip()
+
+def _norm_dn(v):
+    return re.sub(r"\s+", "", v or "").lower()
 
 async def _sync_enquiry_to_planner(old, new, user):
     """Push enquiry edits (design no, customer, PO no, delivery date) to its order-list designs and line jobs."""
@@ -1023,16 +1029,19 @@ async def _sync_enquiry_to_planner(old, new, user):
         changed.append("delivery date")
     old_dn, new_dn = await _design_no_of(old), await _design_no_of(new)
     dn_ids, dn_jobs = set(), set()
-    if new_dn and old_dn.lower() != new_dn.lower():
-        dn_ids = {d["id"] for d in designs if d["design_no"].strip().lower() == old_dn.lower()}
-        if not dn_ids and len(designs) == 1:
-            dn_ids = {designs[0]["id"]}
-        dn_jobs = {j["id"] for j in jobs if j.get("design_id") in dn_ids
-                   or j.get("design_no", "").strip().lower() == old_dn.lower() or (len(jobs) == 1 and not designs)}
+    unmatched = []
+    if new_dn and old_dn != new_dn:
+        o = _norm_dn(old_dn)
+        dn_ids = {d["id"] for d in designs if _norm_dn(d["design_no"]) == o}
+        dn_jobs = {j["id"] for j in jobs if j.get("design_id") in dn_ids or _norm_dn(j.get("design_no")) == o}
+        if not dn_ids and not dn_jobs and len({_norm_dn(x.get("design_no")) for x in designs + jobs}) == 1:
+            dn_ids, dn_jobs = {d["id"] for d in designs}, {j["id"] for j in jobs}
         if dn_ids or dn_jobs:
             changed.append("design no")
+        else:
+            unmatched = sorted({x.get("design_no", "") for x in designs + jobs})
     if not changed:
-        return {}
+        return {"design_no_unmatched": unmatched} if unmatched else {}
     if d_set:
         await db.pp_designs.update_many({"enquiry_id": eid}, {"$set": d_set})
     if dn_ids:
@@ -1050,7 +1059,8 @@ async def _sync_enquiry_to_planner(old, new, user):
         _job_summary(j, today)
         await db.ppt_jobs.replace_one({"id": j["id"]}, j)
         n_jobs += 1
-    return {"changed": changed, "designs": len(dn_ids) if d_set == {} else len(designs), "jobs": n_jobs}
+    return {"changed": changed, "designs": len(dn_ids) if d_set == {} else len(designs), "jobs": n_jobs,
+            "design_no_unmatched": unmatched}
 
 @api_router.put("/enquiries/{enquiry_id}")
 async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
