@@ -22,7 +22,7 @@ cp "$BACKUP/frontend.env" frontend/.env
 echo ">> Backend packages"
 cd "$APP_DIR/backend"
 source venv/bin/activate
-pip install -q -r requirements.txt
+pip install -q -r requirements.txt --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
 python -c "import server; print('Backend import OK')"
 deactivate
 
