@@ -912,6 +912,8 @@ async def get_enquiry(enquiry_id: str, request: Request):
 @api_router.post("/enquiries")
 async def create_enquiry(req: EnquiryCreate, request: Request):
     user = await get_current_user(request)
+    if not req.fabric_type.strip() or not (req.department or "").strip():
+        raise HTTPException(status_code=400, detail="Fabric type and department are required")
     enquiry_id = secrets.token_hex(12)
     now = datetime.now(timezone.utc).isoformat()
     enquiry_number = await get_next_enquiry_number()
@@ -946,6 +948,8 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
 @api_router.post("/enquiries/bulk")
 async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File(...), customer_name: str = Form(...), fabric_type: str = Form(...), style_no: str = Form(""), department: str = Form(""), notes: str = Form(""), fabric_received: str = Form("no"), qty_received: str = Form(""), sample_number: str = Form("")):
     user = await get_current_user(request)
+    if not fabric_type.strip() or not department.strip():
+        raise HTTPException(status_code=400, detail="Fabric type and department are required")
     now = datetime.now(timezone.utc).isoformat()
     local_dir = local_storage.uploads_dir()
     created = []
@@ -1072,6 +1076,8 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
         raise HTTPException(status_code=403, detail="Enquiry is closed")
     update_data = {}
     req_dict = req.model_dump(exclude_unset=True)
+    if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("fabric_type", "department")):
+        raise HTTPException(status_code=400, detail="Fabric type and department are required")
     now = datetime.now(timezone.utc).isoformat()
     changed_stage_ids = []
     # Handle stage_values separately for history tracking
@@ -2056,7 +2062,7 @@ async def export_excel(request: Request, department: Optional[str] = None, custo
     headers = ["SR NO", "IMAGE", "STYLE NO.", "CUSTOMER NAME", "FABRIC TYPE", "QUANTITY"]
     for s in stages:
         headers.append(s["name"])
-    headers.extend(["RATE", "PO No.", "PO Received Date", "Created By", "Department", "Created Date", "Fabric Received", "Qty Received", "Comment"])
+    headers.extend(["RATE", "PO No.", "PO Received Date", "Created By", "Department", "Created Date", "Comment"])
 
     for col, h in enumerate(headers, 1):
         cell = ws.cell(row=1, column=col, value=h)
@@ -2112,9 +2118,7 @@ async def export_excel(request: Request, department: Optional[str] = None, custo
         ws.cell(row=row_idx, column=col_offset + 3, value=user_map.get(enq.get("created_by", ""), enq.get("created_by_name", ""))).border = thin_border
         ws.cell(row=row_idx, column=col_offset + 4, value=enq.get("department", "")).border = thin_border
         ws.cell(row=row_idx, column=col_offset + 5, value=enq.get("created_at", "")).border = thin_border
-        ws.cell(row=row_idx, column=col_offset + 6, value=enq.get("fabric_received", "")).border = thin_border
-        ws.cell(row=row_idx, column=col_offset + 7, value=enq.get("qty_received", "")).border = thin_border
-        ws.cell(row=row_idx, column=col_offset + 8, value=enq.get("notes", "")).border = thin_border
+        ws.cell(row=row_idx, column=col_offset + 6, value=enq.get("notes", "")).border = thin_border
 
     # Auto-width
     for col in ws.columns:

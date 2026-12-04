@@ -233,7 +233,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
   const [init] = useState(savedReport);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [filters, setFilters] = useState(init?.filters || { start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '', status: '' });
+  const [filters, setFilters] = useState(init?.filters || { start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', created_by: '', status: '' });
   const [didApplyDefault, setDidApplyDefault] = useState(!!init);
   // Default the `Created By` filter to the logged-in user; admins/users can change to All or a specific user
   useEffect(() => {
@@ -343,7 +343,7 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
   };
 
   const clearFilters = () => {
-    setFilters({ start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', fabric_received: '', qty_received: '', created_by: '', status: '' });
+    setFilters({ start_date: '', end_date: '', department: '', customer_name: '', fabric_type: '', style_no: '', rate: '', po_no: '', po_del_date: '', created_by: '', status: '' });
     setStageFilters({});
     setGridFilters({});
     setGridModes({});
@@ -469,20 +469,6 @@ function EnquiryReport({ stages, users, stageMap, userMap, departments }) {
               <div className="space-y-1">
                 <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">PO Received Date</Label>
                 <Input value={filters.po_del_date} onChange={e => setFilters({ ...filters, po_del_date: e.target.value })} placeholder="Filter..." className="border-zinc-200" data-testid="report-po-date-filter" />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Fabric Received</Label>
-                <Select value={filters.fabric_received} onValueChange={v => setFilters({ ...filters, fabric_received: v })}>
-                  <SelectTrigger className="border-zinc-200" data-testid="report-fabric-received-filter"><SelectValue placeholder="All" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="yes">Yes</SelectItem>
-                    <SelectItem value="no">No</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Qty Received</Label>
-                <Input value={filters.qty_received} onChange={e => setFilters({ ...filters, qty_received: e.target.value })} placeholder="Filter..." className="border-zinc-200" data-testid="report-qty-received-filter" />
               </div>
               <div className="space-y-1">
                 <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Created By</Label>

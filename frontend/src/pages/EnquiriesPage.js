@@ -43,7 +43,7 @@ export default function EnquiriesPage() {
 
   const [form, setForm] = useState({
     customer_name: '', fabric_type: '', style_no: '',
-    department: '', notes: '', fabric_received: 'no', qty_received: '', sample_number: ''
+    department: '', notes: '', sample_number: ''
   });
   const [imageFile, setImageFile] = useState(null);
   const [bulkMode, setBulkMode] = useState(false);
@@ -160,6 +160,7 @@ export default function EnquiriesPage() {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (creating) return; // Prevent double-submit
+    if (!form.customer_name || !form.fabric_type || !form.department) { toast.error('Select customer, fabric type and department'); return; }
     setCreating(true);
     try {
       const res = await api.post('/enquiries', form);
@@ -178,7 +179,7 @@ export default function EnquiriesPage() {
       }
       toast.success('Enquiry created');
       setDialogOpen(false);
-      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', fabric_received: 'no', qty_received: '', sample_number: '' });
+      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', sample_number: '' });
       setImageFile(null);
       fetchData();
     } catch (err) {
@@ -189,8 +190,8 @@ export default function EnquiriesPage() {
   };
 
   const handleBulkCreate = async () => {
-    if (!form.customer_name || !form.fabric_type || bulkFiles.length === 0) {
-      toast.error('Select customer, fabric type, and at least one image');
+    if (!form.customer_name || !form.fabric_type || !form.department || bulkFiles.length === 0) {
+      toast.error('Select customer, fabric type, department and at least one image');
       return;
     }
     setBulkCreating(true);
@@ -201,8 +202,6 @@ export default function EnquiriesPage() {
       fd.append('style_no', form.style_no || '');
       fd.append('department', form.department || '');
       fd.append('notes', form.notes || '');
-      fd.append('fabric_received', form.fabric_received || 'no');
-      fd.append('qty_received', form.qty_received || '');
       fd.append('sample_number', form.sample_number || '');
       for (const f of bulkFiles) { fd.append('files', f); }
       const res = await api.post('/enquiries/bulk', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
@@ -210,7 +209,7 @@ export default function EnquiriesPage() {
       setDialogOpen(false);
       setBulkMode(false);
       setBulkFiles([]);
-      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', fabric_received: 'no', qty_received: '', sample_number: '' });
+      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', sample_number: '' });
       fetchData();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Bulk creation failed');
@@ -326,34 +325,16 @@ export default function EnquiriesPage() {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Department</Label>
+                  <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Department *</Label>
                   <Select value={form.department} onValueChange={v => setForm({ ...form, department: v })}>
                     <SelectTrigger data-testid="enquiry-department-select" className="border-zinc-200"><SelectValue placeholder="Select" /></SelectTrigger>
                     <SelectContent>{departments.map(d => <SelectItem key={d.id || d.name} value={d.name}>{d.name}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Fabric Received</Label>
-                  <Select value={form.fabric_received || 'no'} onValueChange={v => setForm({ ...form, fabric_received: v, qty_received: v === 'no' ? '' : form.qty_received, sample_number: v === 'no' ? '' : form.sample_number })}>
-                    <SelectTrigger data-testid="enquiry-fabric-received-select" className="border-zinc-200"><SelectValue placeholder="Select" /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="no">No</SelectItem>
-                      <SelectItem value="yes">Yes</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
+                  <Input value={form.sample_number} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="enquiry-sample-number-input" placeholder="Enter sample number" className="border-zinc-200" />
                 </div>
-                {form.fabric_received === 'yes' && (
-                  <div className="space-y-2">
-                    <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
-                    <Input value={form.sample_number} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="enquiry-sample-number-input" placeholder="Enter sample number" className="border-zinc-200" />
-                  </div>
-                )}
-                {form.fabric_received === 'yes' && (
-                  <div className="space-y-2">
-                    <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Qty Received</Label>
-                    <Input value={form.qty_received} onChange={e => setForm({ ...form, qty_received: e.target.value })} data-testid="enquiry-qty-received-input" placeholder="Enter qty received" className="border-zinc-200" />
-                  </div>
-                )}
               </div>
 
               {/* Image upload - supports camera, gallery, file */}

@@ -208,8 +208,6 @@ export default function EnquiryDetailPage() {
         rate: enq.rate || '',
         po_no: enq.po_no || '',
         po_del_date: enq.po_del_date || '',
-        fabric_received: enq.fabric_received || 'no',
-        qty_received: enq.qty_received || '',
         sample_number: enq.sample_number || '',
         stage_values: enq.stage_values || {},
         image_path: enq.image_path || ''
@@ -256,6 +254,7 @@ export default function EnquiryDetailPage() {
   };
 
   const handleSave = async () => {
+    if (!form.fabric_type || !form.department) { toast.error('Fabric type and department are required'); return; }
     setSaving(true);
     try {
       // Upload new image if selected
@@ -455,34 +454,16 @@ export default function EnquiryDetailPage() {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Department</Label>
+              <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Department *</Label>
               <Select value={form.department || ''} onValueChange={v => setForm({ ...form, department: v })}>
                 <SelectTrigger data-testid="edit-department" className="border-zinc-200"><SelectValue placeholder="Select department" /></SelectTrigger>
                 <SelectContent>{departments.map(d => <SelectItem key={d.id || d.name} value={d.name}>{d.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Fabric Received</Label>
-              <Select value={form.fabric_received || 'no'} onValueChange={v => setForm({ ...form, fabric_received: v, qty_received: v === 'no' ? '' : form.qty_received, sample_number: v === 'no' ? '' : form.sample_number })}>
-                <SelectTrigger data-testid="edit-fabric-received" className="border-zinc-200"><SelectValue placeholder="Select" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="no">No</SelectItem>
-                  <SelectItem value="yes">Yes</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
+              <Input value={form.sample_number || ''} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="edit-sample-number" placeholder="Enter sample number" className="border-zinc-200" />
             </div>
-            {form.fabric_received === 'yes' && (
-              <div className="space-y-2">
-                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
-                <Input value={form.sample_number || ''} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="edit-sample-number" placeholder="Enter sample number" className="border-zinc-200" />
-              </div>
-            )}
-            {form.fabric_received === 'yes' && (
-              <div className="space-y-2">
-                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Qty Received</Label>
-                <Input value={form.qty_received || ''} onChange={e => setForm({ ...form, qty_received: e.target.value })} data-testid="edit-qty-received" placeholder="Enter qty received" className="border-zinc-200" />
-              </div>
-            )}
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Notes / Comment</Label>
