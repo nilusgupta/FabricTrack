@@ -21,7 +21,7 @@ export default function UsersPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editUser, setEditUser] = useState(null);
-  const [form, setForm] = useState({ email: '', password: '', name: '', role: 'sales', department: '' });
+  const [form, setForm] = useState({ email: '', password: '', name: '', role: 'sales', department: '', whatsapp: '' });
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [saving, setSaving] = useState(false);
@@ -46,13 +46,13 @@ export default function UsersPage() {
 
   const openCreate = () => {
     setEditUser(null);
-    setForm({ email: '', password: '', name: '', role: 'sales', department: departments[0]?.name || '' });
+    setForm({ email: '', password: '', name: '', role: 'sales', department: departments[0]?.name || '', whatsapp: '' });
     setDialogOpen(true);
   };
 
   const openEdit = (u) => {
     setEditUser(u);
-    setForm({ email: u.email, password: '', name: u.name, role: u.role, department: u.department || '' });
+    setForm({ email: u.email, password: '', name: u.name, role: u.role, department: u.department || '', whatsapp: u.whatsapp || '' });
     setDialogOpen(true);
   };
 
@@ -62,7 +62,7 @@ export default function UsersPage() {
     setSaving(true);
     try {
       if (editUser) {
-        const updateData = { name: form.name, role: form.role, department: form.department };
+        const updateData = { name: form.name, role: form.role, department: form.department, whatsapp: form.whatsapp };
         await api.put(`/users/${editUser._id}`, updateData);
         toast.success('User updated');
       } else {
@@ -185,6 +185,10 @@ export default function UsersPage() {
                       </SelectContent>
                     </Select>
                   </div>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">WhatsApp number</Label>
+                  <Input value={form.whatsapp} onChange={e => setForm({ ...form, whatsapp: e.target.value })} placeholder="e.g. 9876543210 (add country code if outside India)" data-testid="user-whatsapp-input" className="border-zinc-200" />
                 </div>
                 <div className="flex justify-end gap-3 pt-2">
                   <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} className="border-zinc-200">Cancel</Button>

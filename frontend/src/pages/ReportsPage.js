@@ -12,8 +12,9 @@ import UserStagesReport from './reports/UserStagesReport';
 import StageETAReport from './reports/StageETAReport';
 import UtilisationTab from './planner/UtilisationTab';
 import PlanVsActualTab from './planner/PlanVsActualTab';
+import LineStageReport from './planner/LineStageReport';
 
-const PPT_TABS = [['utilisation', 'Utilisation'], ['actual', 'Plan vs actual']];
+const PPT_TABS = [['line-stages', 'Line stages'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual']];
 
 export default function ReportsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -63,6 +64,7 @@ export default function ReportsPage() {
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
+        <TabsContent value="ppt-line-stages"><LineStageReport /></TabsContent>
         <TabsContent value="ppt-utilisation"><UtilisationTab /></TabsContent>
         <TabsContent value="ppt-actual"><PlanVsActualTab /></TabsContent>
       </Tabs>

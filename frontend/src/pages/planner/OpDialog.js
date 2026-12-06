@@ -11,14 +11,15 @@ import { toast } from 'sonner';
 
 // Update status / actual metres / remarks for one stage of a job, or move it to another date.
 export const OpDialog = ({ item, machines, onClose, onSaved }) => {
-  const [form, setForm] = useState({ status: 'planned', remarks: '' });
+  const today = new Date().toLocaleDateString('en-CA');
+  const [form, setForm] = useState({ status: 'planned', remarks: '', done_date: today });
   const [moveDate, setMoveDate] = useState('');
   const [moveMachine, setMoveMachine] = useState('');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (!item) return;
-    setForm({ status: item.status, remarks: item.remarks || '' });
+    setForm({ status: item.status, remarks: item.remarks || '', done_date: item.done_date || new Date().toLocaleDateString('en-CA') });
     setMoveDate(item.date || '');
     setMoveMachine(item.machine_id);
   }, [item]);
@@ -35,8 +36,8 @@ export const OpDialog = ({ item, machines, onClose, onSaved }) => {
   };
 
   const save = () => run(() => api.put(`/ppt/jobs/${item.job_id}/ops/${item.op_id}`, {
-    status: form.status, remarks: form.remarks,
-  }), 'Stage updated');
+    status: form.status, remarks: form.remarks, ...(form.status === 'done' ? { done_date: form.done_date } : {}),
+  }), form.status === 'done' ? 'Stage done – next stages re-planned' : 'Stage updated');
 
   const move = () => run(() => api.put(`/ppt/jobs/${item.job_id}/ops/${item.op_id}/move`, {
     date: moveDate, machine_id: moveMachine, cascade: true,
@@ -61,6 +62,13 @@ export const OpDialog = ({ item, machines, onClose, onSaved }) => {
               ))}
             </div>
           </div>
+          {form.status === 'done' && (
+            <div>
+              <Label className="text-xs text-zinc-500">Done on</Label>
+              <Input type="date" max={today} value={form.done_date} onChange={e => setForm(f => ({ ...f, done_date: e.target.value }))} data-testid="op-done-date-input" />
+              <p className="text-[11px] text-zinc-500 mt-1">The next stages are re-planned to follow this date.</p>
+            </div>
+          )}
           <div>
             <Label className="text-xs text-zinc-500">Remarks</Label>
             <Textarea rows={1} value={form.remarks} onChange={e => setForm(f => ({ ...f, remarks: e.target.value }))} data-testid="op-remarks-input" />

@@ -35,7 +35,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
   const opItem = (op) => ({
     job_id: job.id, job_no: job.job_no, design_no: job.design_no, op_id: op.id, seq: op.seq, total_ops: job.ops.length,
     machine_id: op.machine_id, date: op.planned?.[0]?.date || '', metres: job.metres, job_metres: job.metres,
-    status: op.status, actual_metres: op.actual_metres, remarks: op.remarks,
+    status: op.status, actual_metres: op.actual_metres, remarks: op.remarks, done_date: op.done_date,
   });
 
   return (

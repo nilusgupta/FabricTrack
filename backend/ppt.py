@@ -29,6 +29,7 @@ class MachineIn(BaseModel):
     speed_m_min: float = Field(default=0, ge=0)
     ends: int = Field(default=1, ge=1)
     lead_time_days: int = Field(default=1, ge=0, le=60)
+    responsible_users: List[str] = []
 
 
 class JobIn(BaseModel):
@@ -63,6 +64,7 @@ class OpUpdate(BaseModel):
     remarks: Optional[str] = None
     log_date: Optional[str] = None
     log_metres: Optional[float] = Field(default=None, gt=0)
+    done_date: Optional[str] = None
 
 
 def _op_log(op) -> List[Dict]:
@@ -494,10 +496,13 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=404, detail="Stage not found")
         if job.get("source") == "print_run" and op["seq"] == 0:
             raise HTTPException(status_code=400, detail="Enter printer actuals in the Daily print plan")
+        mark_done = body.status == "done" and (op["status"] != "done" or body.done_date)
         if body.status is not None:
             if body.status not in OP_STATUSES:
                 raise HTTPException(status_code=400, detail="Invalid status")
             op["status"] = body.status
+            if body.status != "done":
+                op.pop("done_date", None)
         if body.actual_metres is not None:
             when = _d(body.log_date).isoformat() if body.log_date else date.today().isoformat()
             op["actual_log"] = [{"id": secrets.token_hex(4), "date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
@@ -513,7 +518,23 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if body.remarks is not None:
             op["remarks"] = body.remarks
         op["updated_at"], op["updated_by"] = _now(), user.get("name", "")
+        if mark_done:
+            await _finish_op(job, op, _d(body.done_date) if body.done_date else date.today())
         return await _save(job)
+
+    async def _finish_op(job, op, done_day: date):
+        # Done stage shows its real finish date; the next planned stages move to follow it.
+        if done_day > date.today():
+            raise HTTPException(status_code=400, detail="Done date can't be in the future")
+        op.setdefault("planned_orig", op.get("planned", []))
+        op["planned"] = [{"date": done_day.isoformat(), "metres": op.get("actual_metres") or job["metres"]}]
+        op["done_date"] = done_day.isoformat()
+        if done_day < _d(job["start_date"]):
+            job["start_date"] = done_day.isoformat()
+        nxt = op["seq"] + 1
+        if nxt < len(job["ops"]) and job["ops"][nxt]["status"] == "planned":
+            ready = done_day + _lead({m["id"]: m for m in await _machines()}, op)
+            await _schedule(job, nxt, max(ready, date.today()))
 
     @router.delete("/jobs/{job_id}/ops/{op_id}/log/{entry_id}")
     async def delete_log(job_id: str, op_id: str, entry_id: str, request: Request):
@@ -574,6 +595,43 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         body.name = body.name.strip()
         if not body.name:
             raise HTTPException(status_code=400, detail="Name is required")
+
+    # ---------- responsibility report ----------
+    @router.get("/reports/line-stages")
+    async def line_stage_report(request: Request, day: Optional[str] = None):
+        await get_current_user(request)
+        today = _d(day) if day else date.today()
+        soon = today + timedelta(days=3)
+        machines = await _machines()
+        out = {m["id"]: {"machine_id": m["id"], "machine_name": m["name"], "responsible_users": m.get("responsible_users", []),
+                         "late": [], "today": [], "upcoming": [], "done": []} for m in machines}
+        jobs = await db.ppt_jobs.find({"status": {"$ne": "completed"}}, {"_id": 0}).to_list(3000)
+        jobs += await db.ppt_jobs.find({"status": "completed", "ops.done_date": today.isoformat()}, {"_id": 0}).to_list(500)
+        for j in jobs:
+            for op in j["ops"]:
+                row = out.get(op["machine_id"])
+                if not row:
+                    continue
+                dates = sorted(p["date"] for p in op.get("planned", []))
+                item = {"job_id": j["id"], "job_no": j["job_no"], "design_no": j.get("design_no", ""), "customer_name": j.get("customer_name", ""),
+                        "enquiry_number": j.get("enquiry_number", ""), "metres": j["metres"], "status": op["status"],
+                        "start": dates[0] if dates else "", "end": dates[-1] if dates else "", "done_date": op.get("done_date", ""),
+                        "due_date": j.get("due_date", "")}
+                if op["status"] == "done":
+                    if op.get("done_date") == today.isoformat():
+                        row["done"].append(item)
+                elif not dates:
+                    continue
+                elif _d(dates[-1]) < today:
+                    row["late"].append(item)
+                elif _d(dates[0]) <= today:
+                    row["today"].append(item)
+                elif _d(dates[0]) <= soon:
+                    row["upcoming"].append(item)
+        for row in out.values():
+            for k in ("late", "today", "upcoming", "done"):
+                row[k].sort(key=lambda x: (x["start"], x["job_no"]))
+        return {"date": today.isoformat(), "machines": list(out.values())}
 
     # ---------- holidays ----------
     @router.get("/holidays")
@@ -800,7 +858,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                             "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
                             "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],
                             "status": op["status"], "actual_metres": op.get("actual_metres", 0),
-                            "remarks": op.get("remarks", ""), "due_date": job.get("due_date", ""),
+                            "remarks": op.get("remarks", ""), "done_date": op.get("done_date", ""), "due_date": job.get("due_date", ""),
                         })
         return items
 

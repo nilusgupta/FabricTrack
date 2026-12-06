@@ -199,12 +199,14 @@ class CreateUserRequest(BaseModel):
     name: str
     role: str = "sales"
     department: str = "Sales"
+    whatsapp: str = ""
 
 class UpdateUserRequest(BaseModel):
     name: Optional[str] = None
     role: Optional[str] = None
     department: Optional[str] = None
     is_active: Optional[bool] = None
+    whatsapp: Optional[str] = None
 
 class StageCreate(BaseModel):
     name: str
@@ -523,11 +525,11 @@ async def create_user(req: CreateUserRequest, request: Request):
         raise HTTPException(status_code=400, detail="Email already exists")
     user_doc = {
         "email": email, "password_hash": hash_password(req.password),
-        "name": req.name, "role": req.role, "department": req.department,
+        "name": req.name, "role": req.role, "department": req.department, "whatsapp": req.whatsapp.strip(),
         "is_active": True, "created_at": datetime.now(timezone.utc)
     }
     result = await db.users.insert_one(user_doc)
-    return {"_id": str(result.inserted_id), "email": email, "name": req.name, "role": req.role, "department": req.department, "is_active": True}
+    return {"_id": str(result.inserted_id), "email": email, "name": req.name, "role": req.role, "department": req.department, "whatsapp": req.whatsapp.strip(), "is_active": True}
 
 @api_router.put("/users/{user_id}")
 async def update_user(user_id: str, req: UpdateUserRequest, request: Request):
