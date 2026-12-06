@@ -444,6 +444,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return await _save(job)
 
     async def _replan(job):
+        await _date_old_done(job)
         first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done" and not (job.get("source") == "print_run" and i == 0)), None)
         if first_open is None:
             return _job_summary(job, date.today())
@@ -468,6 +469,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=400, detail="Print-run jobs follow the daily print plan")
         if not job.get("due_date"):
             raise HTTPException(status_code=400, detail="Set a due date on the job first")
+        await _date_old_done(job)
         ops = job["ops"]
         last_started = max((i for i, o in enumerate(ops) if o["status"] != "planned"), default=-1)
         if last_started == len(ops) - 1:
@@ -530,16 +532,21 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await require_admin(request)
         jobs_done, stages_done = [], 0
         for job in await db.ppt_jobs.find({"ops": {"$elemMatch": {"status": "done", "done_date": {"$exists": False}}}}, {"_id": 0}).to_list(5000):
-            for op in job["ops"]:
-                if op["status"] != "done" or op.get("done_date") or (job.get("source") == "print_run" and op["seq"] == 0):
-                    continue
-                logs = [e["date"] for e in _op_log(op) if e.get("date")]
-                when = max(logs) if logs else (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
-                await _finish_op(job, op, min(_d(when), date.today()))
-                stages_done += 1
+            stages_done += await _date_old_done(job)
             await _save(job)
             jobs_done.append(job["job_no"])
         return {"jobs": len(jobs_done), "stages": stages_done, "job_nos": jobs_done[:50]}
+
+    async def _date_old_done(job) -> int:
+        n = 0
+        for op in job["ops"]:
+            if op["status"] != "done" or op.get("done_date") or (job.get("source") == "print_run" and op["seq"] == 0):
+                continue
+            logs = [e["date"] for e in _op_log(op) if e.get("date")]
+            when = max(logs) if logs else (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
+            await _finish_op(job, op, min(_d(when), date.today()))
+            n += 1
+        return n
 
     async def _finish_op(job, op, done_day: date):
         # Done stage shows its real finish date; the next planned stages move to follow it.

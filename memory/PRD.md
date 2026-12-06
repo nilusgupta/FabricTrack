@@ -293,3 +293,4 @@
 - 2026-12-06: Line stage responsible people (machine.responsible_users), user WhatsApp number, Reports → PPT "Line stages" (by stage / by person, late/today/upcoming/done) with Send-on-WhatsApp (wa.me link). Marking a stage Done asks the done date: stage moves to that date (planned_orig kept for plan-vs-actual), next planned stages re-plan from done date + lead (not before today); undo restores the original plan.
 - 2026-12-06: Line job lot no. text field (create form, editable in job detail, shown in list, searchable).
 - 2026-12-06: Customer name mandatory (frontend edit + backend create/bulk/update). Admin 'Re-plan old done stages' button (POST /api/ppt/jobs/apply-done-dates): dates old done stages from last output entry or marked-done day, re-plans next stages; idempotent.
+- 2026-12-06: Re-plan from today / back from delivery now first dates undated done stages (_date_old_done) before re-planning.
