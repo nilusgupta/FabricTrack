@@ -1,0 +1,41 @@
+{
+  "summary": "Tested the line-stage responsibility + done-date features in the backend and the UI. Backend: 14/14 new pytest cases pass. They cover the user WhatsApp field (create/update/GET), saving responsible_users on a machine through PUT (then restored), and the op done_date flow: done yesterday moves the next stage to today; done long ago never plans before today; marking a future job done today pulls job start_date and the next stages forward; a future done date returns 400 and nothing is saved; a bad date returns 400; the done date can be changed and is removed on undo; a middle stage can be marked done. The /ppt/reports/line-stages tests cover the response shape, every machine being listed, late/today/upcoming/done grouping including for past and future days, completed jobs done that day, bad day returning 400 and no login returning 401. UI (1920x1080): the Users edit dialog saves the WhatsApp number and shows it when reopened. The responsible picker toggles a user and the row shows 'Responsible: Admin, TEST_UI31 Person'. The report 'By line stage' view shows all 9 stages with their groups. 'By person' groups people correctly and the person filter works. The WhatsApp button is disabled with 'No WhatsApp number' when a user has none and opens wa.me -> api.whatsapp.com/send?phone=91<number>&text=<report> when they do ('+91 90000 11122' becomes 919000011122). In the OpDialog (job detail sheet) the 'Done on' box only shows after picking Done, defaults to today with max=today, and saving with 04 Dec moves the stage to 04 Dec, job start to 04 Dec and the next stage to today (06 Dec), with the toast 'Stage done – next stages re-planned'. One regression found in Plan vs actual.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/ppt/plan-vs-actual (side effect of PUT /api/ppt/jobs/{id}/ops/{op} status=done)", "issue": "REGRESSION: _finish_op now overwrites op['planned'] with [{date: done_day, metres: actual_metres or job metres}]. plan-vs-actual reads op['planned'], so for every done stage the 'planned' metres move to the done week and become equal to the actual metres. Variance and % lose their meaning. The original plan is kept in op['planned_orig'] but plan-vs-actual does not use it. The existing regression test tests/test_iteration15_production_log_pva.py::TestPlanVsActual::test_pva_done_ops_still_planned now fails (expected 250 planned, got 0). Fix: in plan-vs-actual use op.get('planned_orig') or op['planned'] for done ops, or keep 'planned' and store the done-day position separately.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "PUT /api/ppt/jobs/{id}/ops/{op}", "issue": "OpDialog always sends done_date when status is done, so saving only a remark on a stage that is already done runs _finish_op again and re-plans the next stages (they may shift). Consider sending done_date only when it changed, or re-planning only when the date changed."},
+      {"endpoint": "PUT /api/ppt/jobs/{id}/ops/{op}", "issue": "_finish_op re-plans only when the very next stage is 'planned'. If the next stage is running, on hold or done, the planned stages after it are not re-planned."},
+      {"endpoint": "GET /api/ppt/reports/line-stages", "issue": "Uses _machines() without active_only, so inactive line stages also show in the report. Rejected and on-hold stages whose dates have passed are counted as 'Late'."},
+      {"endpoint": "PUT/POST /api/ppt/machines", "issue": "responsible_users is not checked against existing users, and deleting a user does not remove their id from machines (dangling ids; the UI hides them by filtering names)."},
+      {"endpoint": "tests/test_iteration20_po_okay_backward.py, test_iteration15::test_enquiry_filter_annotated", "issue": "Old tests fail with 400 'Fabric type and department are required' because of an earlier validation change. The tests are stale, not this feature's code; update the test payloads."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reports → Line stages / OpDialog", "issues": ["Uses the browser's native date input (type=date) for line-report-date and op-done-date-input, not the shadcn calendar used elsewhere (consistency only).", "On the 'By person' cards the WhatsApp button sits far right on wide screens while the cards are only half width (lg:grid-cols-2), so the button is visually detached from the person's cards."]},
+      {"screen": "PPT Setup → Edit line stage → Responsible people", "issues": ["The picker lists 6 identical 'TEST_ppt14' users left over from earlier test runs (not created in this iteration). Hard to tell apart; consider showing email, or clean up the old test users."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration31_line_stage_report_done_date.py", "/app/backend/tests/ui31_setup.py", "/app/test_reports/pytest/pytest_iter31.xml"],
+  "action_items": [
+    "HIGH: Fix the Plan vs actual regression. Done stages' original planned dates/metres must still count as 'planned' (use op.planned_orig when present). Re-run tests/test_iteration15_production_log_pva.py.",
+    "Optional: do not re-plan when a done stage is saved with an unchanged done_date (remarks-only edit).",
+    "Optional: leave inactive machines out of the line-stage report; check responsible_users ids; remove the user id from machines when the user is deleted.",
+    "Optional: update the stale iteration20/iteration15 test payloads (fabric_type + department are now required)."
+  ],
+  "critical_code_review_comments": [
+    "ppt._finish_op mutates op['planned'], which other readers (plan-vs-actual) treat as the plan. Keep the plan and the actual done position separate.",
+    "_finish_op only cascades from seq+1 when that stage is 'planned'.",
+    "LineStageReport loads /users for all users (inactive too), while MachinesTab filters to active users. The two lists are not consistent."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration31_line_stage_report_done_date.py", "/app/backend/tests/ui31_setup.py"],
+  "success_rate": {"backend": "100% of new feature tests (14/14); 1 regression in the existing plan-vs-actual test", "frontend": "100%"},
+  "seed_data_creation": "Only temporary data: TEST_LS_* jobs and a test_ls_* user (pytest teardown), and TEST_UI31 Person + PPT-0371 for the UI test. All deleted by id. The Singeing machine's responsible_users was restored to ['69d90b2dde4fac0d6b3d87e9'] with capacity unchanged (81600). No other machines were edited.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: REACT_APP_BACKEND_URL=... pytest tests/test_iteration31_line_stage_report_done_date.py -p no:xdist. ui31_setup.py setup|show|teardown creates a TEST user + job (route Singeing → Pretreatment) and restores Singeing. Machine ids: SING 599afad2199127c1, PRE 099d26588185438d, STM 6fcae6b2b5b114ea. Admin id 69d90b2dde4fac0d6b3d87e9 (whatsapp 9876543210) is responsible on Singeing. After the PVA fix, re-run test_iteration15_production_log_pva.py::TestPlanVsActual."
+}

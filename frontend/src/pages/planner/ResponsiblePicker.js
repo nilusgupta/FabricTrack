@@ -9,7 +9,7 @@ export const ResponsiblePicker = ({ users, value, onChange }) => {
       <p className="text-[11px] text-zinc-500">They see this line stage in their report and can be sent it on WhatsApp.</p>
       <div className="flex flex-wrap gap-1 mt-1 max-h-32 overflow-y-auto">
         {users.map(u => (
-          <button key={u._id} type="button" onClick={() => toggle(u._id)} data-testid={`responsible-user-${u._id}`}
+          <button key={u._id} type="button" title={u.email} onClick={() => toggle(u._id)} data-testid={`responsible-user-${u._id}`}
             className={`text-xs px-2 py-1 border rounded-sm transition-colors ${value.includes(u._id) ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>
             {u.name}{!u.whatsapp && value.includes(u._id) ? ' · no WhatsApp no.' : ''}
           </button>

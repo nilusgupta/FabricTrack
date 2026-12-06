@@ -170,7 +170,7 @@ class TestPlanVsActual:
 # ---- enquiry-linked jobs annotation ----
 class TestEnquiryJobs:
     def test_enquiry_filter_annotated(self, admin, st, machines):
-        e = admin.post(f"{BASE_URL}/api/enquiries", json={"customer_name": f"TEST_Cust_{TAG}", "fabric_type": "TEST_fab"})
+        e = admin.post(f"{BASE_URL}/api/enquiries", json={"customer_name": f"TEST_Cust_{TAG}", "fabric_type": "TEST_fab", "department": "Sales"})
         assert e.status_code in (200, 201), e.text
         eid = e.json()["id"]
         st["enquiries"].append(eid)

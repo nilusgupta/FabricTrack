@@ -46,7 +46,7 @@ export default function LineStageReport() {
         <div className="space-y-5">
           {!byUser.length && <p className="text-sm text-zinc-400" data-testid="line-report-no-users">No responsible people set. Add them in PPT Setup → Line stages.</p>}
           {byUser.map(({ user, stages }) => (
-            <div key={user._id} className="space-y-2" data-testid={`line-report-person-${user._id}`}>
+            <div key={user._id} className="space-y-2 max-w-5xl" data-testid={`line-report-person-${user._id}`}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold text-zinc-900">{user.name} <span className="text-xs font-normal text-zinc-500">· {stages.length} line stage(s)</span></h3>
                 <WhatsAppButton phone={user.whatsapp} text={waText(user.name, data.date, stages)} testId={`line-report-wa-${user._id}`} />

@@ -496,13 +496,13 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=404, detail="Stage not found")
         if job.get("source") == "print_run" and op["seq"] == 0:
             raise HTTPException(status_code=400, detail="Enter printer actuals in the Daily print plan")
-        mark_done = body.status == "done" and (op["status"] != "done" or body.done_date)
+        mark_done = body.status == "done" and (op["status"] != "done" or (body.done_date and body.done_date[:10] != op.get("done_date")))
         if body.status is not None:
             if body.status not in OP_STATUSES:
                 raise HTTPException(status_code=400, detail="Invalid status")
             op["status"] = body.status
-            if body.status != "done":
-                op.pop("done_date", None)
+            if body.status != "done" and op.pop("done_date", None):
+                op["planned"] = op.pop("planned_orig", op.get("planned", []))
         if body.actual_metres is not None:
             when = _d(body.log_date).isoformat() if body.log_date else date.today().isoformat()
             op["actual_log"] = [{"id": secrets.token_hex(4), "date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
@@ -602,7 +602,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await get_current_user(request)
         today = _d(day) if day else date.today()
         soon = today + timedelta(days=3)
-        machines = await _machines()
+        machines = await _machines(active_only=True)
         out = {m["id"]: {"machine_id": m["id"], "machine_name": m["name"], "responsible_users": m.get("responsible_users", []),
                          "late": [], "today": [], "upcoming": [], "done": []} for m in machines}
         jobs = await db.ppt_jobs.find({"status": {"$ne": "completed"}}, {"_id": 0}).to_list(3000)
@@ -622,7 +622,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                         row["done"].append(item)
                 elif not dates:
                     continue
-                elif _d(dates[-1]) < today:
+                elif _d(dates[-1]) < today and op["status"] in ("planned", "in_progress"):
                     row["late"].append(item)
                 elif _d(dates[0]) <= today:
                     row["today"].append(item)
@@ -816,9 +816,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         machines = await _machines(active_only=True)
         plan: Dict = {}
         actual: Dict = {}
-        async for job in db.ppt_jobs.find({"$or": [{"ops.planned.date": {"$gte": f, "$lte": t}}, {"ops.actual_log.date": {"$gte": f, "$lte": t}}, {"ops.actual_metres": {"$gt": 0}}]}, {"_id": 0, "ops": 1}):
+        async for job in db.ppt_jobs.find({"$or": [{"ops.planned.date": {"$gte": f, "$lte": t}}, {"ops.planned_orig.date": {"$gte": f, "$lte": t}}, {"ops.actual_log.date": {"$gte": f, "$lte": t}}, {"ops.actual_metres": {"$gt": 0}}]}, {"_id": 0, "ops": 1}):
             for op in job["ops"]:
-                for p in op.get("planned", []):
+                for p in op.get("planned_orig", op.get("planned", [])):
                     if f <= p["date"] <= t:
                         k = (op["machine_id"], wk(p["date"]))
                         plan[k] = plan.get(k, 0) + p["metres"]
