@@ -291,3 +291,4 @@
 - 2026-12-03: Design-no sync: prefers exact 'Design No' stage, space-insensitive match, falls back when all linked designs share one number, warns when no job matched.
 - 2026-12-04: Removed Fabric Received/Qty Received from enquiry forms, report filters and Excel export; Sample No always shown. Fabric type + department mandatory (frontend + backend 400 on create/bulk/update).
 - 2026-12-06: Line stage responsible people (machine.responsible_users), user WhatsApp number, Reports → PPT "Line stages" (by stage / by person, late/today/upcoming/done) with Send-on-WhatsApp (wa.me link). Marking a stage Done asks the done date: stage moves to that date (planned_orig kept for plan-vs-actual), next planned stages re-plan from done date + lead (not before today); undo restores the original plan.
+- 2026-12-06: Line job lot no. text field (create form, editable in job detail, shown in list, searchable).

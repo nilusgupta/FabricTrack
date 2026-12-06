@@ -39,7 +39,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-zinc-400" />
-          <Input placeholder="Search job, enquiry #, design, customer…" value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-9" data-testid="jobs-search" />
+          <Input placeholder="Search job, enquiry #, design, lot, customer…" value={search} onChange={e => setSearch(e.target.value)} className="pl-8 h-9" data-testid="jobs-search" />
         </div>
         <div className="flex flex-wrap gap-1">
           {FILTERS.map(([k, l]) => (
@@ -62,7 +62,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
                 <td className="px-3 py-2 whitespace-nowrap" data-testid={`job-enquiry-${j.id}`}>{j.enquiry_id && j.enquiry_number
                   ? <Link to={`/enquiries/${j.enquiry_id}`} onClick={e => e.stopPropagation()} className="font-semibold underline underline-offset-2 text-zinc-800">#{j.enquiry_number}</Link>
                   : <span className="text-zinc-400">—</span>}</td>
-                <td className="px-3 py-2"><div className="flex items-center gap-2">{j.image_path && <EnquiryThumbnail imagePath={j.image_path} />}<b className="text-zinc-800">{j.design_no}</b>{j.priority === 'high' && <span className="text-[9px] font-bold text-rose-600 uppercase">High</span>}</div></td>
+                <td className="px-3 py-2"><div className="flex items-center gap-2">{j.image_path && <EnquiryThumbnail imagePath={j.image_path} />}<div><b className="text-zinc-800">{j.design_no}</b>{j.lot_no && <div className="text-[11px] text-zinc-500" data-testid={`job-lot-${j.id}`}>Lot {j.lot_no}</div>}</div>{j.priority === 'high' && <span className="text-[9px] font-bold text-rose-600 uppercase">High</span>}</div></td>
                 <td className="px-3 py-2 text-zinc-600">{j.customer_name || '—'}<span className="block text-[10px] text-zinc-400">{j.fabric_type || '—'}</span></td>
                 <td className="px-3 py-2 tabular-nums">{j.metres}</td>
                 <td className="px-3 py-2"><Progress done={j.ops_done} total={j.ops.length} /></td>

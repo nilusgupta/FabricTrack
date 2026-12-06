@@ -37,6 +37,7 @@ class JobIn(BaseModel):
     customer_name: str = ""
     fabric_type: str = ""
     colourways: str = ""
+    lot_no: str = ""
     metres: float = Field(gt=0)
     start_date: str
     due_date: str = ""
@@ -53,6 +54,7 @@ class JobUpdate(BaseModel):
     customer_name: Optional[str] = None
     fabric_type: Optional[str] = None
     colourways: Optional[str] = None
+    lot_no: Optional[str] = None
     due_date: Optional[str] = None
     priority: Optional[Literal["normal", "high"]] = None
     remarks: Optional[str] = None
@@ -357,7 +359,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         q = {"enquiry_id": enquiry_id} if enquiry_id else {}
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
-            q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}]
+            q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}, {"lot_no": rx}]
             if search.strip().lstrip("#").isdigit():
                 q["$or"].append({"enquiry_number": int(search.strip().lstrip("#"))})
         jobs = await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000))

@@ -9,7 +9,7 @@ import { fmtDay, todayISO } from './plannerUtils';
 import { toast } from 'sonner';
 
 const blank = (machines) => ({
-  design_no: '', customer_name: '', fabric_type: '', colourways: '', metres: '', start_date: todayISO(), due_date: '',
+  design_no: '', customer_name: '', fabric_type: '', colourways: '', lot_no: '', metres: '', start_date: todayISO(), due_date: '',
   priority: 'normal', remarks: '', enquiry_id: '', design_id: '', route: defaultRoute(machines),
 });
 
@@ -156,9 +156,10 @@ export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved
               <div><Label>Customer</Label><Input value={form.customer_name} onChange={set('customer_name')} data-testid="job-customer-input" /></div>
               <div><Label>Fabric</Label><Input value={form.fabric_type} onChange={set('fabric_type')} data-testid="job-fabric-input" /></div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-3 gap-2">
               <div><Label>Metres *</Label><Input required type="number" min="1" value={form.metres} onChange={set('metres')} data-testid="job-metres-input" /></div>
               <div><Label>Colourways</Label><Input value={form.colourways} onChange={set('colourways')} data-testid="job-colourways-input" /></div>
+              <div><Label>Lot no.</Label><Input value={form.lot_no} onChange={set('lot_no')} data-testid="job-lot-no-input" /></div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div><Label>Start date *</Label><Input required type="date" value={form.start_date} onChange={set('start_date')} data-testid="job-start-input" /></div>
