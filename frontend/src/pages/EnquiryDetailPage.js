@@ -254,7 +254,7 @@ export default function EnquiryDetailPage() {
   };
 
   const handleSave = async () => {
-    if (!form.fabric_type || !form.department) { toast.error('Fabric type and department are required'); return; }
+    if (!form.customer_name || !form.fabric_type || !form.department) { toast.error('Customer name, fabric type and department are required'); return; }
     setSaving(true);
     try {
       // Upload new image if selected

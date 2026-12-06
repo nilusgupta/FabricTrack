@@ -914,8 +914,8 @@ async def get_enquiry(enquiry_id: str, request: Request):
 @api_router.post("/enquiries")
 async def create_enquiry(req: EnquiryCreate, request: Request):
     user = await get_current_user(request)
-    if not req.fabric_type.strip() or not (req.department or "").strip():
-        raise HTTPException(status_code=400, detail="Fabric type and department are required")
+    if not req.customer_name.strip() or not req.fabric_type.strip() or not (req.department or "").strip():
+        raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
     enquiry_id = secrets.token_hex(12)
     now = datetime.now(timezone.utc).isoformat()
     enquiry_number = await get_next_enquiry_number()
@@ -950,8 +950,8 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
 @api_router.post("/enquiries/bulk")
 async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File(...), customer_name: str = Form(...), fabric_type: str = Form(...), style_no: str = Form(""), department: str = Form(""), notes: str = Form(""), fabric_received: str = Form("no"), qty_received: str = Form(""), sample_number: str = Form("")):
     user = await get_current_user(request)
-    if not fabric_type.strip() or not department.strip():
-        raise HTTPException(status_code=400, detail="Fabric type and department are required")
+    if not customer_name.strip() or not fabric_type.strip() or not department.strip():
+        raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
     now = datetime.now(timezone.utc).isoformat()
     local_dir = local_storage.uploads_dir()
     created = []
@@ -1078,8 +1078,8 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
         raise HTTPException(status_code=403, detail="Enquiry is closed")
     update_data = {}
     req_dict = req.model_dump(exclude_unset=True)
-    if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("fabric_type", "department")):
-        raise HTTPException(status_code=400, detail="Fabric type and department are required")
+    if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("customer_name", "fabric_type", "department")):
+        raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
     now = datetime.now(timezone.utc).isoformat()
     changed_stage_ids = []
     # Handle stage_values separately for history tracking

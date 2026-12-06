@@ -9,6 +9,7 @@ import { StatusPill } from './StatusPill';
 import { JobDetailSheet } from './JobDetailSheet';
 import { fmtDay } from './plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
+import { ApplyDoneDatesButton } from './ApplyDoneDatesButton';
 
 const FILTERS = [['', 'All'], ['planned', 'Planned'], ['in_progress', 'In progress'], ['on_hold', 'On hold'], ['rejected', 'Rejected'], ['late', 'Late'], ['completed', 'Completed']];
 
@@ -48,6 +49,7 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
           ))}
         </div>
         <span className="text-xs text-zinc-500 ml-auto">PO okay creates line jobs automatically.</span>
+        {isAdmin && <ApplyDoneDatesButton onDone={() => { load(); onChanged(); }} />}
         <Button size="sm" className="rounded-sm" onClick={() => setCreating(true)} disabled={!machines.length} data-testid="new-job-btn"><Plus className="w-4 h-4 mr-1" /> New line job</Button>
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">

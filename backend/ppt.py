@@ -524,6 +524,23 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             await _finish_op(job, op, _d(body.done_date) if body.done_date else date.today())
         return await _save(job)
 
+    @router.post("/jobs/apply-done-dates")
+    async def apply_done_dates(request: Request):
+        # One-off: stages marked done before done dates existed get their real finish date and the rest re-planned.
+        await require_admin(request)
+        jobs_done, stages_done = [], 0
+        for job in await db.ppt_jobs.find({"ops": {"$elemMatch": {"status": "done", "done_date": {"$exists": False}}}}, {"_id": 0}).to_list(5000):
+            for op in job["ops"]:
+                if op["status"] != "done" or op.get("done_date") or (job.get("source") == "print_run" and op["seq"] == 0):
+                    continue
+                logs = [e["date"] for e in _op_log(op) if e.get("date")]
+                when = max(logs) if logs else (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
+                await _finish_op(job, op, min(_d(when), date.today()))
+                stages_done += 1
+            await _save(job)
+            jobs_done.append(job["job_no"])
+        return {"jobs": len(jobs_done), "stages": stages_done, "job_nos": jobs_done[:50]}
+
     async def _finish_op(job, op, done_day: date):
         # Done stage shows its real finish date; the next planned stages move to follow it.
         if done_day > date.today():
