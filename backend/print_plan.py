@@ -653,6 +653,41 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                                "image_path": e.get("image_path", "")} for e in sorted(enqs, key=lambda e: e.get("enquiry_number") or 0)],
                 "designs": rows}
 
+    @router.get("/pos")
+    async def po_list(request: Request, status: str = "open"):
+        # One row per PO: delivery vs overall ETA from its line jobs.
+        from ppt import _job_summary
+        await get_current_user(request)
+        designs = await db.pp_designs.find({"po_no": {"$nin": ["", None]}}, {"_id": 0}).to_list(10000)
+        jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(10000)}
+        today = date.today()
+        for j in jobs.values():
+            _job_summary(j, today)
+        groups = {}
+        for d in designs:
+            groups.setdefault(d["po_no"].strip().lower(), []).append(d)
+        out = []
+        for ds in groups.values():
+            js = [jobs[d["id"]] for d in ds if d["id"] in jobs]
+            etas = [j["projected_end"] for j in js if j.get("projected_end")]
+            delivery = min((d.get("delivery_date") or "" for d in ds), default="") or ""
+            eta = max(etas) if etas else ""
+            done = sum(1 for j in js if j["status"] == "completed")
+            row = {"po_no": ds[0]["po_no"].strip(), "customer_name": ds[0].get("party", ""), "quality": ds[0].get("quality", ""),
+                   "enquiry_numbers": sorted({d.get("enquiry_number") for d in ds if d.get("enquiry_number")}),
+                   "designs": len(ds), "total_meters": round(sum(d.get("order_meters", 0) for d in ds), 2),
+                   "delivery_date": delivery, "eta_date": eta, "jobs_done": done, "jobs_total": len(js),
+                   "is_open": not js or done < len(js),
+                   "is_late": any(j["is_late"] for j in js if j["status"] != "completed") or bool(eta and delivery and eta > delivery),
+                   "days_left": (_d(delivery) - today).days if delivery else None}
+            row["is_late"] = row["is_late"] and row["is_open"]
+            out.append(row)
+        if status == "open":
+            out = [r for r in out if r["is_open"]]
+        elif status == "late":
+            out = [r for r in out if r["is_late"]]
+        return sorted(out, key=lambda r: (r["delivery_date"] or "9999", r["po_no"]))
+
     @router.post("/po/{po_no:path}/reverse")
     async def reverse_whole_po(po_no: str, request: Request):
         # Admin: undo PO okay for every enquiry on this PO in one go (all-or-nothing pre-check).
