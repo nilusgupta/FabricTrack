@@ -10,6 +10,7 @@ import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 import { toast } from 'sonner';
 import { JobChangeHistory } from './JobChangeHistory';
 import { LotNoField } from './LotNoField';
+import { DueDateField } from './DueDateField';
 
 export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) => {
   const [open, setOpen] = useState(null);
@@ -57,6 +58,7 @@ export const JobDetailSheet = ({ job, machines, isAdmin, onClose, onChanged }) =
             ))}
           </div>
           <LotNoField job={job} onSaved={onChanged} />
+          {!isRun && job.status !== 'completed' && <DueDateField job={job} onSaved={onChanged} />}
           <div className="flex items-center gap-2">
             <StatusPill status={job.status} job testId="job-detail-status" />
             {job.plan_mode === 'backward' && <span className="text-[10px] font-semibold text-sky-700 uppercase" data-testid="job-detail-backward">Planned back from delivery</span>}
