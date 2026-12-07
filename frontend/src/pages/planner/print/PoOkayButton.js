@@ -84,6 +84,8 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
   const set = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }));
   const submit = async (e) => {
     e.preventDefault();
+    const empty = chosen.filter(x => !rows.some(r => (r.enquiry_id || enquiry.id) === x.id));
+    if (empty.length) { toast.error(`Add a design row for enquiry ${empty.map(x => `#${x.enquiry_number}`).join(', ')} or untick it`); return; }
     setBusy(true);
     try {
       const r = await api.post(`/pp/po-okay/${enquiry.id}`, {

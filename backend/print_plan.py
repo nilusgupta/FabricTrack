@@ -468,6 +468,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         if not enq:
             raise HTTPException(status_code=404, detail="Enquiry not found")
         out = []
+        if not (enq.get("customer_name") or "").strip() or not (enq.get("fabric_type") or "").strip():
+            return out
         async for e in db.enquiries.find({"id": {"$ne": enquiry_id}, "status": {"$ne": "closed"}, "po_okay": {"$exists": False},
                                           "customer_name": {"$regex": f"^\\s*{re.escape((enq.get('customer_name') or '').strip())}\\s*$", "$options": "i"},
                                           "fabric_type": {"$regex": f"^\\s*{re.escape((enq.get('fabric_type') or '').strip())}\\s*$", "$options": "i"}},
@@ -495,8 +497,13 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         main = enqs.get(enquiry_id)
         if not main or len(enqs) != len(eids):
             raise HTTPException(status_code=404, detail="Enquiry not found")
+        if not (main.get("customer_name") or "").strip() or not (main.get("fabric_type") or "").strip():
+            if len(eids) > 1:
+                raise HTTPException(status_code=400, detail="Set the customer and fabric type on the enquiry before sharing a PO")
         for e in enqs.values():
             no = e.get("enquiry_number", "")
+            if not any(r.enquiry_id == e["id"] for r in rows):
+                raise HTTPException(status_code=400, detail=f"Enquiry #{no} has no design row on this PO")
             if e.get("po_okay"):
                 raise HTTPException(status_code=400, detail=f"PO okay is already done for enquiry #{no}" if len(eids) > 1 else "PO okay is already done for this enquiry")
             if e.get("status") == "closed":
@@ -512,7 +519,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             if not claim.modified_count:
                 if claimed:
                     await db.enquiries.update_many({"id": {"$in": claimed}}, {"$unset": {"po_okay": ""}})
-                raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
+                raise HTTPException(status_code=400, detail=f"PO okay is already done for enquiry #{enqs[eid].get('enquiry_number', '')}")
             claimed.append(eid)
         party = main.get("customer_name", "")
         base = {"lot_id": "", "printed_meters": 0, "print_date": "", "remarks": f"PO {po_no}",

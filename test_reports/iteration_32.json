@@ -1,0 +1,30 @@
+{
+  "summary": "Tested one PO for multiple enquiries (same customer and fabric type). Backend: 10 out of 10 pytest checks pass. Siblings filtering ignores case and leading/trailing spaces, and excludes the enquiry itself, closed enquiries and different customer or fabric. Multi-enquiry PO okay creates designs and line jobs per enquiry and closes every enquiry involved. Each enquiry's po_okay.design_ids/job_ids, po_meters and history note ('same PO as enquiry #..') are correct, and the response has enquiries=3. Bad siblings are rejected with 400 (different customer, different fabric, closed, already PO okayed) and an unknown enquiry_id gets 404; in each case nothing is created and no enquiry stays claimed. Reverse on one enquiry removes only its designs/jobs and reopens it, and the others stay closed. Single-enquiry PO okay (designs[] and the old flat body) works as before. UI on the enquiry detail page: the sibling picker, the per-row enquiry selector, prefilled design numbers, removing rows on unclick, the 'PO okay & close N enquiries' button text, the '3 enquiries closed' toast and the sibling records closing (po_meters 50/25) were all checked end to end, along with po-sibling-none for an enquiry with no siblings.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "GET /api/pp/po-okay/{id}/siblings", "issue": "If the main enquiry has an empty customer_name or fabric_type, the regex '^\\s*\\s*$' matches every other enquiry with a blank value, so unrelated enquiries show as siblings. POST also treats two blanks as 'same'. Guard against empty values."},
+    {"endpoint": "POST /api/pp/po-okay/{id}", "issue": "The rollback after a race only unsets po_okay on enquiries already claimed (fine), but the error message is always the generic 'PO okay is already done for this enquiry', even when the clash was on a sibling. Also, if make_job fails after the designs are inserted, nothing is rolled back (an older gap that this change makes bigger)."}
+  ]},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "PoOkayButton DesignRows", "issue": "The per-row Enquiry selector can move every row away from a picked sibling (or from the main enquiry). The button still says 'close N enquiries' (N = picked count), but the backend only closes the main enquiry plus enquiries that have rows. The main enquiry can end up closed with 0 designs and po_meters 0. Either base N on the enquiries that have rows, or block submit when a chosen enquiry has no rows.", "selector": "[data-testid^=po-row-enquiry-]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [{"screen": "PO okay dialog", "issues": ["Delivery date uses the browser's native date input instead of the shadcn calendar (older issue)"]}]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration32_multi_enquiry_po.py", "/app/backend/tests/ui32_setup.py", "/app/test_reports/pytest/pytest_iter32.xml"],
+  "action_items": [
+    "Optional: guard siblings/PO-okay matching against empty customer_name/fabric_type",
+    "Optional: make the 'close N enquiries' count reflect the enquiries that actually have rows, or warn when a picked enquiry has none"
+  ],
+  "critical_code_review_comments": [
+    "po_okay is not transactional after the claim step: an exception in insert_many or make_job leaves the enquiries claimed with no designs or jobs",
+    "reverse_po_okay leaves po_del_date set (older behaviour)",
+    "Leftover TEST data from earlier iterations (not this run): 2 pp_designs and 6 ppt_jobs with po_no TEST_PO_cae2d1 / TEST_PO_f497f6"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration32_multi_enquiry_po.py", "/app/backend/tests/ui32_setup.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "TEST_Cust_<tag>/TEST_UI32_<tag> enquiries created and cleaned up (reverse PO okay, then delete by id); everything this run created was removed",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Cotton Drill and 60s Camric templates have 5 line stages. Enquiry create needs department. ui32_setup.py setup/teardown builds 3 same-customer enquiries plus 1 lone enquiry for UI tests."
+}

@@ -294,3 +294,4 @@
 - 2026-12-06: Line job lot no. text field (create form, editable in job detail, shown in list, searchable).
 - 2026-12-06: Customer name mandatory (frontend edit + backend create/bulk/update). Admin 'Re-plan old done stages' button (POST /api/ppt/jobs/apply-done-dates): dates old done stages from last output entry or marked-done day, re-plans next stages; idempotent.
 - 2026-12-06: Re-plan from today / back from delivery now first dates undated done stages (_date_old_done) before re-planning.
+- 2026-12-07: One PO for multiple enquiries (same customer + fabric type): GET /api/pp/po-okay/{id}/siblings, design rows carry enquiry_id, all enquiries closed with their own designs/jobs; reverse stays per enquiry.
