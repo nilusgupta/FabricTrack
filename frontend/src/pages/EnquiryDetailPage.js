@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
@@ -324,7 +324,7 @@ export default function EnquiryDetailPage() {
               <Badge className="rounded-sm text-xs bg-blue-50 text-blue-600 border border-blue-200 shrink-0" data-testid="enquiry-status-badge">Open</Badge>
             )}
           </div>
-          <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type}{enquiry.po_no ? ` · PO ${enquiry.po_no}${enquiry.po_meters ? ` (${enquiry.po_meters} m)` : ''}` : ''} · Created by {enquiry.created_by_name}</p>
+          <p className="text-xs sm:text-sm text-zinc-500 truncate">Style: {enquiry.style_no || '—'} · {enquiry.fabric_type}{enquiry.po_no && <> · {enquiry.po_okay ? <Link to={`/po/${encodeURIComponent(enquiry.po_no)}`} className="underline text-zinc-700" data-testid="enquiry-po-link">PO {enquiry.po_no}</Link> : `PO ${enquiry.po_no}`}{enquiry.po_meters ? ` (${enquiry.po_meters} m)` : ''}</>} · Created by {enquiry.created_by_name}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <PoOkayButton enquiry={enquiry} stages={stages} onDone={() => { fetchData(); setDesignsKey(k => k + 1); reloadPptJobs(); }} />

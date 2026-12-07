@@ -880,6 +880,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                             "job_id": job["id"], "job_no": job["job_no"], "design_no": job["design_no"],
                             "customer_name": job.get("customer_name", ""), "fabric_type": job.get("fabric_type", ""),
                             "colourways": job.get("colourways", ""), "priority": job.get("priority", "normal"),
+                            "lot_no": job.get("lot_no", ""),
                             "image_path": job.get("image_path", ""), "job_metres": job["metres"],
                             "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
                             "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],

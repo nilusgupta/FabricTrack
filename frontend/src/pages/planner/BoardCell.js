@@ -15,7 +15,7 @@ const Chip = ({ it, onOpen }) => (
     draggable={it.status !== 'done'}
     onDragStart={e => e.dataTransfer.setData('text/plain', JSON.stringify({ job_id: it.job_id, op_id: it.op_id }))}
     onClick={() => onOpen(it)}
-    title={`${it.job_no} · ${it.design_no} · ${it.customer_name}\nStage ${it.seq + 1}/${it.total_ops} · ${it.metres} m`}
+    title={`${it.job_no} · ${it.design_no}${it.lot_no ? ` · Lot ${it.lot_no}` : ''} · ${it.customer_name}\nStage ${it.seq + 1}/${it.total_ops} · ${it.metres} m`}
     data-testid={`board-chip-${it.op_id}-${it.date}`}
     className={`border-l-2 border rounded-sm px-1.5 py-1 text-[10px] leading-tight cursor-grab active:cursor-grabbing hover:shadow-sm transition-shadow ${CHIP[it.status] || CHIP.planned}`}
   >
@@ -25,6 +25,7 @@ const Chip = ({ it, onOpen }) => (
       {it.priority === 'high' && <span className="text-rose-600 font-bold">!</span>}
     </div>
     <div className="text-zinc-500 tabular-nums">{it.metres} m · {it.seq + 1}/{it.total_ops}</div>
+    {it.lot_no && <div className="text-zinc-700 font-medium truncate" data-testid={`board-chip-lot-${it.op_id}`}>Lot {it.lot_no}</div>}
   </div>
 );
 

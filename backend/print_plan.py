@@ -612,6 +612,66 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             "changed_at": now, "notes": f"PO {enq.get('po_no', '')} okay reversed by admin – {len(designs)} design(s) and {len(jobs)} line job(s) removed"})
         return {"ok": True, "status": "open"}
 
+    async def _po_enquiries(po_no):
+        rx = {"$regex": f"^\\s*{re.escape(po_no.strip())}\\s*$", "$options": "i"}
+        return rx, await db.enquiries.find({"po_no": rx, "po_okay": {"$exists": True}}, {"_id": 0}).to_list(500)
+
+    @router.get("/po/{po_no:path}")
+    async def po_view(po_no: str, request: Request):
+        # Everything on one PO: its enquiries, order-list designs and their line jobs with overall ETA.
+        from ppt import _job_summary
+        await get_current_user(request)
+        rx, enqs = await _po_enquiries(po_no)
+        designs = await db.pp_designs.find({"po_no": rx}, {"_id": 0}).to_list(2000)
+        if not enqs and not designs:
+            raise HTTPException(status_code=404, detail=f"PO {po_no} not found")
+        jobs = await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(2000)
+        mnames = {m["id"]: m["name"] async for m in db.ppt_machines.find({}, {"_id": 0, "id": 1, "name": 1})}
+        today = date.today()
+        by_design = {}
+        for j in jobs:
+            _job_summary(j, today)
+            nxt = next((o for o in j["ops"] if o["status"] != "done"), None)
+            by_design[j["design_id"]] = {"id": j["id"], "job_no": j["job_no"], "status": j["status"], "projected_end": j["projected_end"],
+                                         "is_late": j["is_late"], "ops_done": j["ops_done"], "ops_total": len(j["ops"]), "lot_no": j.get("lot_no", ""),
+                                         "current_stage": mnames.get(nxt["machine_id"], "") if nxt else ""}
+        rows = [{"id": d["id"], "enquiry_id": d.get("enquiry_id", ""), "enquiry_number": d.get("enquiry_number", ""), "design_no": d["design_no"],
+                 "colourway": d.get("colourway", ""), "order_meters": d["order_meters"], "printed_meters": d.get("printed_meters", 0),
+                 "image_path": d.get("image_path", ""), "job": by_design.get(d["id"])} for d in designs]
+        first = (enqs or designs)[0]
+        etas = [r["job"]["projected_end"] for r in rows if r["job"] and r["job"]["projected_end"]]
+        delivery = (designs[0].get("delivery_date") if designs else "") or first.get("po_del_date", "")
+        return {"po_no": first.get("po_no", po_no), "customer_name": first.get("customer_name") or first.get("party", ""),
+                "quality": (designs[0].get("quality") if designs else "") or first.get("po_quality", ""),
+                "width": designs[0].get("width") if designs else first.get("po_width"), "gsm": designs[0].get("gsm") if designs else first.get("po_gsm"),
+                "delivery_date": delivery, "eta_date": max(etas) if etas else "",
+                "is_late": any(r["job"]["is_late"] for r in rows if r["job"]) or bool(etas and delivery and max(etas) > delivery),
+                "total_meters": round(sum(r["order_meters"] for r in rows), 2), "jobs_done": sum(1 for r in rows if r["job"] and r["job"]["status"] == "completed"),
+                "jobs_total": sum(1 for r in rows if r["job"]),
+                "enquiries": [{"id": e["id"], "enquiry_number": e.get("enquiry_number", ""), "style_no": e.get("style_no", ""),
+                               "fabric_type": e.get("fabric_type", ""), "po_meters": e.get("po_meters", 0), "status": e.get("status", ""),
+                               "image_path": e.get("image_path", "")} for e in sorted(enqs, key=lambda e: e.get("enquiry_number") or 0)],
+                "designs": rows}
+
+    @router.post("/po/{po_no:path}/reverse")
+    async def reverse_whole_po(po_no: str, request: Request):
+        # Admin: undo PO okay for every enquiry on this PO in one go (all-or-nothing pre-check).
+        await require_admin(request)
+        _, enqs = await _po_enquiries(po_no)
+        if not enqs:
+            raise HTTPException(status_code=404, detail=f"No PO okay found for PO {po_no}")
+        ids = [i for e in enqs for i in (e["po_okay"].get("design_ids") or ([e["po_okay"]["design_id"]] if e["po_okay"].get("design_id") else []))]
+        printed = [d["design_no"] async for d in db.pp_designs.find({"id": {"$in": ids}, "printed_meters": {"$gt": 0}}, {"_id": 0, "design_no": 1})]
+        if printed:
+            raise HTTPException(status_code=400, detail=f"Already printed: {', '.join(printed)} – update the print entries first")
+        started = [j["job_no"] async for j in db.ppt_jobs.find({"design_id": {"$in": ids}}, {"_id": 0, "job_no": 1, "ops": 1})
+                   if any(o["status"] != "planned" or o.get("actual_metres", 0) > 0 for o in j["ops"])]
+        if started:
+            raise HTTPException(status_code=400, detail=f"Line job started: {', '.join(started)} – reverse its progress first")
+        for e in enqs:
+            await reverse_po_okay(e["id"], request)
+        return {"ok": True, "enquiries": [e.get("enquiry_number", "") for e in enqs]}
+
     @router.post("/designs/bulk")
     async def bulk_designs(body: BulkDesigns, request: Request):
         await get_current_user(request)

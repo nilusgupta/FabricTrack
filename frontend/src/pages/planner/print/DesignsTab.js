@@ -70,7 +70,7 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
                   <td className={`${TD} font-semibold`}><div className="flex items-center gap-2" data-testid={`design-image-cell-${d.id}`}>{d.image_path && <div className="shrink-0"><EnquiryThumbnail imagePath={d.image_path} /></div>}<span>{d.design_no}</span></div></td>
                   <td className={TD}>{d.colourway || '—'}</td><td className={TD}>{d.party || '—'}</td><td className={TD}>{d.quality || '—'}</td>
                   <td className={`${TD} tabular-nums`}>{d.width ? `${d.width}"` : '—'}</td><td className={`${TD} tabular-nums`}>{d.gsm || '—'}</td>
-                  <td className={`${TD} tabular-nums font-semibold`}>{n0(d.order_meters)}</td><td className={TD}>{d.po_no || '—'}</td>
+                  <td className={`${TD} tabular-nums font-semibold`}>{n0(d.order_meters)}</td><td className={TD}>{d.po_no ? <Link to={`/po/${encodeURIComponent(d.po_no)}`} className="underline" data-testid={`design-po-link-${d.id}`}>{d.po_no}</Link> : '—'}</td>
                   <td className={TD}>{d.line_job_id
                     ? <Link to={`/planner?tab=jobs&job=${d.line_job_id}`} className="font-mono font-semibold hover:underline" data-testid={`design-line-job-${d.id}`}>{d.line_job_no}</Link>
                     : <button type="button" onClick={() => setJobFor(d)} disabled={!machines.length} data-testid={`design-add-line-job-${d.id}`}
