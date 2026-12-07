@@ -88,6 +88,7 @@ class DesignUpdate(BaseModel):
 
 
 class PoDesign(BaseModel):
+    enquiry_id: str = ""
     design_no: str = Field(min_length=1)
     colourway: str = ""
     order_qty: float = Field(gt=0)
@@ -456,66 +457,98 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         doc.pop("_id", None)
         return doc
 
-    @router.post("/po-okay/{enquiry_id}")
-    async def po_okay(enquiry_id: str, body: PoOkayIn, request: Request):
-        # PO confirmed: save PO, move the design to the design register, auto-plan its line job backwards, close the enquiry.
-        user = await get_current_user(request)
-        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "status": 1, "enquiry_number": 1, "image_path": 1, "customer_name": 1, "po_okay": 1})
+    def _same(a, b):
+        return (a or "").strip().lower() == (b or "").strip().lower()
+
+    @router.get("/po-okay/{enquiry_id}/siblings")
+    async def po_siblings(enquiry_id: str, request: Request):
+        # Other open enquiries of the same customer + fabric type that can share this PO.
+        await get_current_user(request)
+        enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "customer_name": 1, "fabric_type": 1})
         if not enq:
             raise HTTPException(status_code=404, detail="Enquiry not found")
-        if enq.get("po_okay"):
-            raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
-        if enq.get("status") == "closed":
-            raise HTTPException(status_code=400, detail="Enquiry is already closed")
+        out = []
+        async for e in db.enquiries.find({"id": {"$ne": enquiry_id}, "status": {"$ne": "closed"}, "po_okay": {"$exists": False},
+                                          "customer_name": {"$regex": f"^\\s*{re.escape((enq.get('customer_name') or '').strip())}\\s*$", "$options": "i"},
+                                          "fabric_type": {"$regex": f"^\\s*{re.escape((enq.get('fabric_type') or '').strip())}\\s*$", "$options": "i"}},
+                                         {"_id": 0, "id": 1, "enquiry_number": 1, "style_no": 1, "stage_values": 1, "image_path": 1, "created_at": 1}):
+            out.append(e)
+        return sorted(out, key=lambda e: e.get("enquiry_number") or 0)
+
+    @router.post("/po-okay/{enquiry_id}")
+    async def po_okay(enquiry_id: str, body: PoOkayIn, request: Request):
+        # PO confirmed for one or more enquiries (same customer + fabric): order-list designs, backward-planned line jobs, enquiries closed.
+        user = await get_current_user(request)
         delivery = _d(body.delivery_date).isoformat()
-        lot = None
         rows = body.designs or ([PoDesign(design_no=body.design_no, colourway=body.colourway, order_qty=body.order_qty)]
                                 if body.design_no.strip() and body.order_qty > 0 else [])
         if not rows:
             raise HTTPException(status_code=400, detail="Add at least one design with its quantity")
-        keys = [(r.design_no.strip().lower(), r.colourway.strip().lower()) for r in rows]
+        for r in rows:
+            r.enquiry_id = r.enquiry_id or enquiry_id
+        keys = [(r.enquiry_id, r.design_no.strip().lower(), r.colourway.strip().lower()) for r in rows]
         if len(set(keys)) != len(keys):
             raise HTTPException(status_code=400, detail="Same design + colourway entered twice")
+        eids = list(dict.fromkeys([enquiry_id] + [r.enquiry_id for r in rows]))
+        proj = {"_id": 0, "id": 1, "status": 1, "enquiry_number": 1, "image_path": 1, "customer_name": 1, "fabric_type": 1, "po_okay": 1}
+        enqs = {e["id"]: e for e in await db.enquiries.find({"id": {"$in": eids}}, proj).to_list(len(eids))}
+        main = enqs.get(enquiry_id)
+        if not main or len(enqs) != len(eids):
+            raise HTTPException(status_code=404, detail="Enquiry not found")
+        for e in enqs.values():
+            no = e.get("enquiry_number", "")
+            if e.get("po_okay"):
+                raise HTTPException(status_code=400, detail=f"PO okay is already done for enquiry #{no}" if len(eids) > 1 else "PO okay is already done for this enquiry")
+            if e.get("status") == "closed":
+                raise HTTPException(status_code=400, detail=f"Enquiry #{no} is already closed" if len(eids) > 1 else "Enquiry is already closed")
+            if not _same(e.get("customer_name"), main.get("customer_name")) or not _same(e.get("fabric_type"), main.get("fabric_type")):
+                raise HTTPException(status_code=400, detail=f"Enquiry #{no} has a different customer or fabric type – one PO needs the same customer and fabric type")
         now, po_no = _now(), body.po_no.strip()
-        claim = await db.enquiries.update_one(
-            {"id": enquiry_id, "status": {"$ne": "closed"}, "po_okay": {"$exists": False}},
-            {"$set": {"po_okay": {"at": now, "by": user["_id"], "by_name": user.get("name", "")}}})
-        if not claim.modified_count:
-            raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
-        party = lot["party"] if lot else enq.get("customer_name", "")
-        base = {"lot_id": lot["id"] if lot else "", "printed_meters": 0, "print_date": "", "remarks": f"PO {po_no}",
-                "enquiry_id": enquiry_id, "enquiry_number": enq.get("enquiry_number", ""), "image_path": enq.get("image_path", ""),
+        claimed = []
+        for eid in eids:
+            claim = await db.enquiries.update_one(
+                {"id": eid, "status": {"$ne": "closed"}, "po_okay": {"$exists": False}},
+                {"$set": {"po_okay": {"at": now, "by": user["_id"], "by_name": user.get("name", ""), "group": eids}}})
+            if not claim.modified_count:
+                if claimed:
+                    await db.enquiries.update_many({"id": {"$in": claimed}}, {"$unset": {"po_okay": ""}})
+                raise HTTPException(status_code=400, detail="PO okay is already done for this enquiry")
+            claimed.append(eid)
+        party = main.get("customer_name", "")
+        base = {"lot_id": "", "printed_meters": 0, "print_date": "", "remarks": f"PO {po_no}",
                 "po_no": po_no, "party": party, "quality": body.quality.strip(), "width": body.width, "gsm": body.gsm,
                 "delivery_date": delivery, "created_at": now}
-        designs = [{"id": secrets.token_hex(8), **base, "design_no": r.design_no.strip(), "colourway": r.colourway.strip(),
+        designs = [{"id": secrets.token_hex(8), **base, "enquiry_id": r.enquiry_id, "enquiry_number": enqs[r.enquiry_id].get("enquiry_number", ""),
+                    "image_path": enqs[r.enquiry_id].get("image_path", ""), "design_no": r.design_no.strip(), "colourway": r.colourway.strip(),
                     "order_meters": r.order_qty} for r in rows]
         await db.pp_designs.insert_many([dict(d) for d in designs])
-        total = round(sum(d["order_meters"] for d in designs), 2)
-        await db.enquiries.update_one({"id": enquiry_id}, {"$set": {
-            "po_no": po_no, "po_meters": total, "po_del_date": delivery, "po_width": body.width, "po_gsm": body.gsm,
-            "po_quality": body.quality.strip(),
-            "status": "closed", "closed_at": now, "closed_by": user["_id"], "updated_at": now}})
-        names = ", ".join(d["design_no"] for d in designs)
-        await db.enquiry_history.insert_one({
-            "id": secrets.token_hex(12), "enquiry_id": enquiry_id, "stage_id": "", "type": "status_change",
-            "old_value": "open", "new_value": "closed", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
-            "changed_at": now, "notes": f"PO {po_no} okay – {len(designs)} design(s) {names} ({total:g} m) added to the order list"})
         route, route_name = await ppt_router.route_for_fabric(body.quality) if ppt_router else ([], "")
-        jobs = []
+        jobs = {}
         if route:
             from ppt import JobIn
             for d in designs:
-                jobs.append(await ppt_router.make_job(JobIn(
+                jobs[d["id"]] = await ppt_router.make_job(JobIn(
                     design_no=d["design_no"], customer_name=party, fabric_type=d["quality"], colourways=d["colourway"],
-                    metres=d["order_meters"], start_date=date.today().isoformat(), due_date=delivery,
-                    priority="high" if lot and lot.get("priority") == "High" else "normal",
-                    remarks=f"PO {po_no}",
-                    enquiry_id=enquiry_id, design_id=d["id"], plan_backward=True, route=route), user))
-        await db.enquiries.update_one({"id": enquiry_id}, {"$set": {
-            "po_okay.design_ids": [d["id"] for d in designs], "po_okay.job_ids": [j["id"] for j in jobs]}})
-        out_jobs = [{"design_no": d["design_no"], "job_no": j["job_no"], "eta_date": j["projected_end"],
-                     "plan_mode": j.get("plan_mode", ""), "is_late": j["is_late"]} for d, j in zip(designs, jobs)]
-        return {"designs": designs, "design": designs[0], "lot_no": lot["lot_no"] if lot else "", "status": "closed",
+                    metres=d["order_meters"], start_date=date.today().isoformat(), due_date=delivery, priority="normal",
+                    remarks=f"PO {po_no}", enquiry_id=d["enquiry_id"], design_id=d["id"], plan_backward=True, route=route), user)
+        others = {eid: enqs[eid].get("enquiry_number", "") for eid in eids}
+        for eid in eids:
+            mine = [d for d in designs if d["enquiry_id"] == eid]
+            total = round(sum(d["order_meters"] for d in mine), 2)
+            shared = [f"#{n}" for k, n in others.items() if k != eid]
+            await db.enquiries.update_one({"id": eid}, {"$set": {
+                "po_no": po_no, "po_meters": total, "po_del_date": delivery, "po_width": body.width, "po_gsm": body.gsm,
+                "po_quality": body.quality.strip(), "status": "closed", "closed_at": now, "closed_by": user["_id"], "updated_at": now,
+                "po_okay.design_ids": [d["id"] for d in mine], "po_okay.job_ids": [jobs[d["id"]]["id"] for d in mine if d["id"] in jobs]}})
+            await db.enquiry_history.insert_one({
+                "id": secrets.token_hex(12), "enquiry_id": eid, "stage_id": "", "type": "status_change",
+                "old_value": "open", "new_value": "closed", "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
+                "changed_at": now, "notes": f"PO {po_no} okay – {len(mine)} design(s) {', '.join(d['design_no'] for d in mine)} ({total:g} m) added to the order list"
+                                            + (f"; same PO as enquiry {', '.join(shared)}" if shared else "")})
+        total = round(sum(d["order_meters"] for d in designs), 2)
+        out_jobs = [{"design_no": d["design_no"], "job_no": jobs[d["id"]]["job_no"], "eta_date": jobs[d["id"]]["projected_end"],
+                     "plan_mode": jobs[d["id"]].get("plan_mode", ""), "is_late": jobs[d["id"]]["is_late"]} for d in designs if d["id"] in jobs]
+        return {"designs": designs, "design": designs[0], "lot_no": "", "status": "closed", "enquiries": len(eids),
                 "route_name": route_name, "jobs": out_jobs, "total_meters": total,
                 "job_no": out_jobs[0]["job_no"] if out_jobs else "", "eta_date": max((j["eta_date"] for j in out_jobs), default=""),
                 "plan_mode": ("backward_failed" if any(j["plan_mode"] == "backward_failed" for j in out_jobs) else "backward") if out_jobs else "",

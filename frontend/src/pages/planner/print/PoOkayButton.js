@@ -7,11 +7,12 @@ import { Label } from '../../../components/ui/label';
 import { BadgeCheck, Undo2 } from 'lucide-react';
 import { n0 } from './ui';
 import { toast } from 'sonner';
+import { PoSiblingPicker } from './PoSiblingPicker';
 
 const SEL = 'w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white';
 
-const designNoOf = (enquiry, stages) => {
-  const st = stages.find(s => /design\s*no/i.test(s.name || ''));
+export const designNoOf = (enquiry, stages) => {
+  const st = stages.find(s => /^\s*design\s*no\.?\s*$/i.test(s.name || '')) || stages.find(s => /design\s*no/i.test(s.name || ''));
   const v = st && enquiry.stage_values?.[st.id];
   return (typeof v === 'object' ? v?.value : v) || enquiry.style_no || '';
 };
@@ -21,19 +22,24 @@ const doneMessage = (d) => {
   const plan = !d.jobs.length ? 'No line stages set up – add the line jobs later.'
     : `${d.jobs.length} line job(s) ${d.jobs.map(j => j.job_no).join(', ')} reverse-planned${d.route_name ? ` on "${d.route_name}"` : ''} – ETA ${d.eta_date}`
       + (late.length ? `. Can't fit before delivery: ${late.join(', ')} – planned from today (LATE)` : '');
-  return [`PO okay – ${d.designs.length} design(s), ${d.total_meters} m added to the order list; enquiry closed`, plan];
+  return [`PO okay – ${d.designs.length} design(s), ${d.total_meters} m added to the order list; ${d.enquiries > 1 ? `${d.enquiries} enquiries` : 'enquiry'} closed`, plan];
 };
 
-const ROW = { design_no: '', colourway: '', order_qty: '' };
+const ROW = { enquiry_id: '', design_no: '', colourway: '', order_qty: '' };
 
-const DesignRows = ({ rows, setRows }) => {
+const DesignRows = ({ rows, setRows, enquiries }) => {
   const upd = (i, k, v) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
   const total = rows.reduce((t, r) => t + (Number(r.order_qty) || 0), 0);
   return (
     <div className="space-y-1.5" data-testid="po-design-rows">
-      <div className="grid grid-cols-[1fr_1fr_100px_24px] gap-2 text-[11px] uppercase tracking-wide text-zinc-500"><span>Design no *</span><span>Colourway</span><span>Order qty (m) *</span><span /></div>
+      <div className={`grid ${enquiries.length > 1 ? 'grid-cols-[90px_1fr_1fr_100px_24px]' : 'grid-cols-[1fr_1fr_100px_24px]'} gap-2 text-[11px] uppercase tracking-wide text-zinc-500`}>{enquiries.length > 1 && <span>Enquiry</span>}<span>Design no *</span><span>Colourway</span><span>Order qty (m) *</span><span /></div>
       {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1fr_100px_24px] gap-2">
+        <div key={i} className={`grid ${enquiries.length > 1 ? 'grid-cols-[90px_1fr_1fr_100px_24px]' : 'grid-cols-[1fr_1fr_100px_24px]'} gap-2`}>
+          {enquiries.length > 1 && (
+            <select value={r.enquiry_id} onChange={e => upd(i, 'enquiry_id', e.target.value)} className="h-8 border border-zinc-200 rounded-md text-xs px-1 bg-white" data-testid={`po-row-enquiry-${i}`}>
+              {enquiries.map(e => <option key={e.id} value={e.id}>#{e.enquiry_number}</option>)}
+            </select>
+          )}
           <Input required value={r.design_no} onChange={e => upd(i, 'design_no', e.target.value)} className="h-8" data-testid={`po-design-input-${i}`} />
           <Input value={r.colourway} onChange={e => upd(i, 'colourway', e.target.value)} className="h-8" data-testid={`po-colour-input-${i}`} />
           <Input required type="number" min="1" step="any" value={r.order_qty} onChange={e => upd(i, 'order_qty', e.target.value)} className="h-8" data-testid={`po-qty-input-${i}`} />
@@ -41,7 +47,7 @@ const DesignRows = ({ rows, setRows }) => {
         </div>
       ))}
       <div className="flex items-center justify-between">
-        <button type="button" onClick={() => setRows(rs => [...rs, { ...ROW }])} className="text-xs underline text-zinc-600" data-testid="po-add-row">+ Add design</button>
+        <button type="button" onClick={() => setRows(rs => [...rs, { ...ROW, enquiry_id: rs[rs.length - 1]?.enquiry_id || '' }])} className="text-xs underline text-zinc-600" data-testid="po-add-row">+ Add design</button>
         <span className="text-xs text-zinc-600" data-testid="po-total">{rows.length} design(s) · <b className="tabular-nums">{n0(total)} m</b></span>
       </div>
     </div>
@@ -54,13 +60,27 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
   const [f, setF] = useState({});
   const [rows, setRows] = useState([{ ...ROW }]);
   const [busy, setBusy] = useState(false);
+  const [siblings, setSiblings] = useState([]);
+  const [picked, setPicked] = useState([]);
   useEffect(() => {
     if (!open) return;
+    setPicked([]);
+    api.get(`/pp/po-okay/${enquiry.id}/siblings`).then(r => setSiblings(r.data)).catch(() => setSiblings([]));
     setF({ po_no: enquiry.po_no || '', width: '', quality: enquiry.fabric_type || '', gsm: '', delivery_date: (enquiry.po_del_date || '').slice(0, 10) });
-    setRows([{ ...ROW, design_no: designNoOf(enquiry, stages) }]);
+    setRows([{ ...ROW, enquiry_id: enquiry.id, design_no: designNoOf(enquiry, stages) }]);
     api.get('/fabric-types').then(r => setFabrics(r.data));
   }, [open, enquiry, stages]);
   if (enquiry.status === 'closed' || enquiry.po_okay) return null;
+  const chosen = [enquiry, ...siblings.filter(x => picked.includes(x.id))];
+  const togglePick = (sib) => {
+    if (picked.includes(sib.id)) {
+      setPicked(p => p.filter(x => x !== sib.id));
+      setRows(rs => { const left = rs.filter(r => r.enquiry_id !== sib.id); return left.length ? left : [{ ...ROW, enquiry_id: enquiry.id }]; });
+    } else {
+      setPicked(p => [...p, sib.id]);
+      setRows(rs => [...rs, { ...ROW, enquiry_id: sib.id, design_no: designNoOf(sib, stages) }]);
+    }
+  };
   const set = (k) => (e) => setF(p => ({ ...p, [k]: e.target.value }));
   const submit = async (e) => {
     e.preventDefault();
@@ -68,7 +88,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
     try {
       const r = await api.post(`/pp/po-okay/${enquiry.id}`, {
         ...f, width: Number(f.width), gsm: Number(f.gsm || 0),
-        designs: rows.map(r => ({ design_no: r.design_no, colourway: r.colourway, order_qty: Number(r.order_qty) })),
+        designs: rows.map(r => ({ enquiry_id: r.enquiry_id || enquiry.id, design_no: r.design_no, colourway: r.colourway, order_qty: Number(r.order_qty) })),
       });
       const [title, description] = doneMessage(r.data);
       (r.data.plan_mode === 'backward_failed' ? toast.warning : toast.success)(title, { description, duration: 8000 });
@@ -85,7 +105,8 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
           <DialogHeader><DialogTitle>PO okay – add to order list</DialogTitle></DialogHeader>
           <form onSubmit={submit} className="space-y-3">
             <div><Label>PO No *</Label><Input required value={f.po_no || ''} onChange={set('po_no')} data-testid="po-no-input" /></div>
-            <DesignRows rows={rows} setRows={setRows} />
+            <PoSiblingPicker enquiry={enquiry} siblings={siblings} picked={picked} onToggle={togglePick} />
+            <DesignRows rows={rows} setRows={setRows} enquiries={chosen} />
             <div>
               <Label>Quality (fabric type) *</Label>
               <select required value={f.quality || ''} onChange={set('quality')} className={SEL} data-testid="po-quality-select">
@@ -100,7 +121,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
             </div>
             <div><Label>Delivery date *</Label><Input required type="date" value={f.delivery_date || ''} onChange={set('delivery_date')} data-testid="po-delivery-input" /></div>
             <p className="text-[11px] text-zinc-500">Each design gets its own line job on the line stages set for this fabric type and is planned backwards from the delivery date. If it can't fit, it starts today and is marked late.</p>
-            <Button type="submit" disabled={busy} className="w-full rounded-sm" data-testid="po-okay-submit">{busy ? 'Saving…' : 'PO okay & close enquiry'}</Button>
+            <Button type="submit" disabled={busy} className="w-full rounded-sm" data-testid="po-okay-submit">{busy ? 'Saving…' : chosen.length > 1 ? `PO okay & close ${chosen.length} enquiries` : 'PO okay & close enquiry'}</Button>
           </form>
         </DialogContent>
       </Dialog>
