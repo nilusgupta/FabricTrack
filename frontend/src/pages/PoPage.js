@@ -28,7 +28,7 @@ export default function PoPage() {
   const reverse = async () => {
     if (!window.confirm(`Reverse PO ${po.po_no} for all ${po.enquiries.length} enquiries?\n\nThis deletes all its orders and line jobs, clears the PO and reopens every enquiry.`)) return;
     setBusy(true);
-    try { const { data } = await api.post(`/pp/po/${encodeURIComponent(poNo)}/reverse`); toast.success(`PO reversed – enquiries ${data.enquiries.map(n => `#${n}`).join(', ')} reopened`); nav(-1); }
+    try { const { data } = await api.post(`/pp/po/${encodeURIComponent(poNo)}/reverse`); toast.success(`PO reversed – enquiries ${data.enquiries.map(n => `#${n}`).join(', ')} reopened`); window.history.length > 1 ? nav(-1) : nav(`/enquiries/${po.enquiries[0].id}`); }
     catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setBusy(false); }
   };

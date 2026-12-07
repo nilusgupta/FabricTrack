@@ -1,0 +1,23 @@
+{
+  "summary": "Tested PO View (GET /api/pp/po/{po_no}), Reverse whole PO (POST /api/pp/po/{po_no}/reverse) and lot no on Machine board / Day sheet. Backend: 10/10 pytest pass, run on a separate TEST/PO/<tag> PO with '/' in its number: response structure, ETA = latest projected_end, case-insensitive lookup, raw and URL-encoded slash, 404 for unknown PO, 401 when not logged in, lot_no showing up in board/daily/PO view, non-admin gets 403, printed design gives 400 with nothing reversed, started line job gives 400 with nothing reversed, success removes designs and jobs, reopens enquiries, then 404. UI on TP/26/001: the enquiry header link enquiry-po-link opens /po/TP%2F26%2F001, and the page shows title, delivery, ETA, status, total and jobs done. Enquiry chips go to the enquiry. The job link opens the job panel, where the lot was saved. board-chip-lot-* (5 chips) and daily-item-lot-* show 'Lot TEST_LOT_UI1'. The PO view shows the lot. The Order list link design-po-link-* opens the PO page. A sales user does not see po-reverse-all-btn. Admin reverse: confirm dialog, toast 'PO reversed – enquiries #152, #153 reopened', goes back to the enquiry (now Open, no PO link), and the PO page then shows 'PO TP/26/001 not found'. No bugs found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "PoPage", "issues": ["After reverse, nav(-1) leaves the app if the PO page was opened by direct link or in a new tab. Fall back to /enquiries/<first id> when there is no history (low priority)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration33_po_view_reverse_lot.py", "/app/test_reports/pytest/pytest_iteration33.xml"],
+  "action_items": ["Optional: in PoPage reverse(), fall back to a safe route when window.history has no previous entry"],
+  "critical_code_review_comments": [
+    "reverse_whole_po calls reverse_po_okay for each enquiry in turn, with no transaction. The pre-check makes this safe, but if one call fails part way the PO is left half reversed. Acceptable for an MVP.",
+    "_po_enquiries with an empty or whitespace po_no would match enquiries with an empty po_no. Unlikely, because a PO okay needs a po_no."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration33_po_view_reverse_lot.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "pytest created its own TEST_POV_<tag> enquiries and a TEST/PO/<tag> PO, then reversed and deleted them. A temporary sales user TEST_Sales_UI33 was created and deleted. The given TP/26/001 enquiries (41cc2b6c…, 855e0f28…) were reversed through the UI and then deleted, as instructed. A DB check confirmed nothing was left behind.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Regression file: test_iteration33_po_view_reverse_lot.py (sets up and tears down its own data). The TP/26/001 test PO no longer exists. Planner tabs: /planner?tab=board|daily|jobs|designs. The job panel opens from ?tab=jobs&job=<id>."
+}
