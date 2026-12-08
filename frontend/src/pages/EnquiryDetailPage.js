@@ -215,7 +215,7 @@ export default function EnquiryDetailPage() {
       // No blob fetch needed — direct <img src="/api/files/..."> uses the
       // browser HTTP cache (Cache-Control: immutable) and same-origin cookies.
     } catch (err) {
-      toast.error('Failed to load enquiry');
+      toast.error(err.response?.status === 403 ? (err.response.data?.detail || 'Not allowed') : 'Failed to load enquiry');
       navigate('/enquiries');
     } finally {
       setLoading(false);

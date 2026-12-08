@@ -379,8 +379,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, request: Request):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         job = _job_summary(await _get_job(job_id), date.today())
+        if names is not None and job.get("customer_name") not in names:
+            raise HTTPException(status_code=403, detail="This customer is not assigned to you")
         for o in job["ops"]:
             o["actual_log"] = _op_log(o)
         return job
@@ -886,10 +888,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return {"weeks": [w.isoformat() for w in week_starts], "machines": rows, "totals": totals}
 
     # ---------- board & daily ----------
-    async def _allocations(d_from: date, d_to: date):
+    async def _allocations(d_from: date, d_to: date, names=None):
         f, t = d_from.isoformat(), d_to.isoformat()
         items = []
-        for job in await _fresh_images(await db.ppt_jobs.find({"ops.planned.date": {"$gte": f, "$lte": t}}, {"_id": 0}).to_list(5000)):
+        q = scoped({"ops.planned.date": {"$gte": f, "$lte": t}}, names)
+        for job in await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).to_list(5000)):
             for op in job["ops"]:
                 for p in op.get("planned", []):
                     if f <= p["date"] <= t:
@@ -908,11 +911,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/board")
     async def board(request: Request, start: str = Query(...), days: int = Query(14, ge=1, le=62)):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         d0 = _d(start)
         d1 = d0 + timedelta(days=days - 1)
         machines = await _machines(active_only=True)
-        items = await _allocations(d0, d1)
+        items = await _allocations(d0, d1, names)
         cells: Dict[str, Dict] = {}
         for it in items:
             c = cells.setdefault(f"{it['machine_id']}|{it['date']}", {"load": 0, "items": []})
@@ -922,10 +925,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         hol = await _holiday_map()
         return {"machines": machines, "days": day_list, "cells": cells, "holidays": {d: hol[d] for d in day_list if d in hol}}
 
-    async def _daily(day: str):
+    async def _daily(day: str, names=None):
         d = _d(day)
         machines = await _machines()
-        items = await _allocations(d, d)
+        items = await _allocations(d, d, names)
         by_m = {m["id"]: {**m, "items": [], "load": 0} for m in machines}
         for it in items:
             m = by_m.get(it["machine_id"])
@@ -938,15 +941,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/daily")
     async def daily(request: Request, day: str = Query(...)):
-        await get_current_user(request)
-        return await _daily(day)
+        return await _daily(day, await customer_scope(db, await get_current_user(request)))
 
     @router.get("/daily/export")
     async def daily_export(request: Request, day: str = Query(...)):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
-        data = await _daily(day)
+        data = await _daily(day, names)
         wb = Workbook()
         ws = wb.active
         ws.title = f"Plan {day}"

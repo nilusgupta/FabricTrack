@@ -1,0 +1,34 @@
+{
+  "summary": "Tested sales-person customer scoping end to end. Backend: 25/25 pytest cases pass (customers list/create/update/assign-sales/delete, enquiries list/detail/mutations/create, dashboard, every /api/reports/* endpoint plus the Excel exports, stage-eta, pp/pos + export, pp/po 403, pp/designs, ppt/jobs, ppt line-stages). UI: admin Customer Master shows the Sales persons column, the filter (all/none/person, counts 3/1/2 correct), bulk Assign/Remove (works, with confirm and toast) and the edit dialog picker (assign and unassign persist). The sales user sees only their own customers on Dashboard (1 enquiry), Enquiries and Customers (no sales bar or delete buttons). Opening another customer's enquiry shows a 'Failed to load enquiry' toast (403). The Reports tabs show no other customers. Line stages rows show '#<enq> · PPT-xxxx' on all 23 rows.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/ppt/jobs/{job_id}", "issue": "Not scoped: a sales user gets 200 with the full job for another customer's job (the list is scoped, the detail is not). Add check_customer(names, job.customer_name)."},
+      {"endpoint": "GET /api/ppt/board, /api/ppt/daily(+export), /api/ppt/utilisation, /api/ppt/plan-vs-actual", "issue": "No customer_scope applied. A sales user can see every customer's jobs on the planner board, daily and plan-vs-actual views. This may be acceptable for production views, but it does not meet 'limit applies everywhere they see customer data'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Enquiry detail (sales user, unassigned customer)", "issues": ["Shows only a generic 'Failed to load enquiry' toast on the enquiries list. Could show 'This customer is not assigned to you' (the backend detail)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration35_sales_customer_scope.py", "/app/test_reports/pytest/iter35.xml"],
+  "action_items": [
+    "Scope GET /api/ppt/jobs/{job_id} (and job mutations) by customer for sales users",
+    "Decide on and apply customer scope for ppt board/daily/utilisation/plan-vs-actual (the PPT Planner menu is visible to sales users)",
+    "Optional: show the backend 403 detail on the enquiry detail page"
+  ],
+  "critical_code_review_comments": [
+    "customer_scope runs one DB query per request. That is fine, but the scope is keyed on customer name: if a sales user renames a customer through PUT /customers, enquiries keep the old customer_name and drop out of their scope (the rename doesn't cascade to enquiries/ppt_jobs).",
+    "po_delivery passes '' to check_customer when a PO has designs but no enquiries, so sales users always get 403 there. Fall back to designs[0].party as po_view does.",
+    "Non-sales non-admin department limit in reports/enquiries checked by code review only (no 'user' role credentials available)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration35_sales_customer_scope.py", "/app/backend/tests/cleanup35.py"],
+  "success_rate": {"backend": "100% (25/25), 2 minor scope gaps found by probing", "frontend": "100%"},
+  "seed_data_creation": "Created TEST_SalesAuto Cust and TEST_AssignBulk Cust during pytest and deleted them in teardown. As the briefing asked, also deleted E1's TEST data by id: enquiries 222faec246013829c44d9106 and 62848b293983bb6093cb4bd3, and customers TEST Scoped Cust, TEST Other Cust and TEST Sales Made. The sales test user is kept, now with no customers assigned.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "test_iteration35 depends on customers 'TEST Scoped Cust' (assigned to sales user 6b17c0c214376ffccebc2cce) and 'TEST Other Cust' (unassigned), and on enquiries 222faec.. and 62848b.. — all deleted after this run, so recreate them before rerunning. Customers collection now only holds ABC Textiles and Rare Rabit."
+}
