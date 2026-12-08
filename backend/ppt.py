@@ -469,18 +469,31 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             raise HTTPException(status_code=400, detail="Print-run jobs follow the daily print plan")
         if not job.get("due_date"):
             raise HTTPException(status_code=400, detail="Set a due date on the job first")
+        if not await _replan_back(job):
+            raise HTTPException(status_code=400, detail="No planned stages left to re-plan")
+        return await _save(job)
+
+    async def _replan_back(job) -> bool:
         await _date_old_done(job)
         ops = job["ops"]
         last_started = max((i for i, o in enumerate(ops) if o["status"] != "planned"), default=-1)
         if last_started == len(ops) - 1:
-            raise HTTPException(status_code=400, detail="No planned stages left to re-plan")
+            return False
         if await _schedule_backward(job, last_started + 1):
             job["plan_mode"] = "backward"
-            return await _save(job)
+            return True
         job["plan_mode"] = "backward_failed"
         await _schedule(job, last_started + 1, max(date.today(), _d(job["start_date"]),
                         (_op_end(ops[last_started]) + _lead({m["id"]: m for m in await _machines()}, ops[last_started]))
                         if last_started >= 0 and _op_end(ops[last_started]) else date.today()))
+        return True
+
+    async def set_due_and_replan(job_id, due, user, via):
+        job = await _get_job(job_id)
+        _log_changes(job, {"due_date": due}, user, via)
+        job["due_date"] = due
+        if job.get("source") != "print_run" and any(o["status"] != "done" for o in job["ops"]):
+            await _replan_back(job)
         return await _save(job)
 
     @router.delete("/jobs/{job_id}")
@@ -1003,6 +1016,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     router.sync_run = sync_run
     router.make_job = make_job
+    router.set_due_and_replan = set_due_and_replan
     router.default_route = default_route
 
     async def route_for_fabric(fabric):

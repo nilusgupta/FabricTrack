@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { fmtDay } from './planner/plannerUtils';
 import EnquiryThumbnail from './enquiries/EnquiryThumbnail';
 import { PoDesignRow } from './po/PoDesignRow';
+import { PoDeliveryEdit } from './po/PoDeliveryEdit';
 
 const Stat = ({ label, value, testId, warn }) => (
   <div><div className="text-[10px] uppercase tracking-wide text-zinc-400">{label}</div>
@@ -55,6 +56,7 @@ export default function PoPage() {
         <Stat label="Status" value={po.is_late ? 'Late' : 'On time'} warn={po.is_late} testId="po-late" />
         <Stat label="Total" value={`${po.total_meters} m`} testId="po-total-m" />
         <Stat label="Line jobs done" value={`${po.jobs_done}/${po.jobs_total}`} testId="po-jobs-done" />
+        <div className="col-span-2 sm:col-span-5 border-t border-zinc-100 pt-3"><PoDeliveryEdit key={po.delivery_date} po={po} onSaved={load} /></div>
       </div>
       <div>
         <h2 className="text-sm font-semibold text-zinc-700 mb-2">Enquiries ({po.enquiries.length})</h2>

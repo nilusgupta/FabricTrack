@@ -653,11 +653,30 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                                "image_path": e.get("image_path", "")} for e in sorted(enqs, key=lambda e: e.get("enquiry_number") or 0)],
                 "designs": rows}
 
-    @router.get("/pos")
-    async def po_list(request: Request, status: str = "open"):
-        # One row per PO: delivery vs overall ETA from its line jobs.
+    class PoDeliveryIn(BaseModel):
+        delivery_date: str
+
+    @router.post("/po/{po_no:path}/delivery")
+    async def po_delivery(po_no: str, body: PoDeliveryIn, request: Request):
+        # New delivery date for the whole PO: orders, enquiries and every line job re-planned back from it.
+        user = await get_current_user(request)
+        due = _d(body.delivery_date).isoformat()
+        rx, enqs = await _po_enquiries(po_no)
+        designs = await db.pp_designs.find({"po_no": rx}, {"_id": 0, "id": 1}).to_list(2000)
+        if not designs:
+            raise HTTPException(status_code=404, detail=f"PO {po_no} not found")
+        await db.pp_designs.update_many({"po_no": rx}, {"$set": {"delivery_date": due}})
+        await db.enquiries.update_many({"id": {"$in": [e["id"] for e in enqs]}}, {"$set": {"po_del_date": due, "updated_at": _now()}})
+        jobs, late = [], []
+        async for j in db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0, "id": 1}):
+            r = await ppt_router.set_due_and_replan(j["id"], due, user, f"PO {po_no.strip()}")
+            jobs.append(r["job_no"])
+            if r.get("is_late"):
+                late.append(r["job_no"])
+        return {"delivery_date": due, "jobs": jobs, "late": late}
+
+    async def _po_rows(status):
         from ppt import _job_summary
-        await get_current_user(request)
         designs = await db.pp_designs.find({"po_no": {"$nin": ["", None]}}, {"_id": 0}).to_list(10000)
         jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(10000)}
         today = date.today()
@@ -687,6 +706,45 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         elif status == "late":
             out = [r for r in out if r["is_late"]]
         return sorted(out, key=lambda r: (r["delivery_date"] or "9999", r["po_no"]))
+
+    @router.get("/pos")
+    async def po_list(request: Request, status: str = "open"):
+        # One row per PO: delivery vs overall ETA from its line jobs.
+        await get_current_user(request)
+        return await _po_rows(status)
+
+    @router.get("/pos/export")
+    async def po_list_export(request: Request, status: str = "open"):
+        await get_current_user(request)
+        import io
+        from fastapi.responses import StreamingResponse
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+        rows = await _po_rows(status)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "PO list"
+        ws.append([f"PO list ({status}) – {date.today().strftime('%d %b %Y')}"])
+        ws["A1"].font = Font(bold=True, size=14)
+        ws.append([])
+        ws.append(["PO", "Customer", "Quality", "Enquiries", "Designs", "Metres", "Delivery", "Days left", "Overall ETA", "Line jobs done", "Status"])
+        for c in ws[ws.max_row]:
+            c.font, c.fill = Font(bold=True), PatternFill("solid", fgColor="E4E4E7")
+        red = PatternFill("solid", fgColor="FDE2E2")
+        for r in rows:
+            ws.append([r["po_no"], r["customer_name"], r["quality"], ", ".join(f"#{n}" for n in r["enquiry_numbers"]), r["designs"],
+                       r["total_meters"], r["delivery_date"], r["days_left"] if r["is_open"] else "", r["eta_date"],
+                       f"{r['jobs_done']}/{r['jobs_total']}", "Completed" if not r["is_open"] else "Late" if r["is_late"] else "On time"])
+            if r["is_late"]:
+                for c in ws[ws.max_row]:
+                    c.fill = red
+        for col, w in zip("ABCDEFGHIJK", [16, 24, 18, 18, 9, 10, 12, 10, 12, 14, 11]):
+            ws.column_dimensions[col].width = w
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 headers={"Content-Disposition": f'attachment; filename="po-list-{status}-{date.today().isoformat()}.xlsx"'})
 
     @router.post("/po/{po_no:path}/reverse")
     async def reverse_whole_po(po_no: str, request: Request):

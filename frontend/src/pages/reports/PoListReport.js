@@ -3,6 +3,9 @@ import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { Input } from '../../components/ui/input';
 import { fmtDay } from '../planner/plannerUtils';
+import { Button } from '../../components/ui/button';
+import { Download } from 'lucide-react';
+import { toast } from 'sonner';
 
 const FILTERS = [['open', 'Open'], ['late', 'Late'], ['all', 'All']];
 const TD = 'px-3 py-2 border-t border-zinc-100';
@@ -20,6 +23,14 @@ export default function PoListReport() {
   useEffect(() => { setRows(null); api.get('/pp/pos', { params: { status } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [status]);
   const shown = (rows || []).filter(r => !q || `${r.po_no} ${r.customer_name} ${r.quality} ${r.enquiry_numbers.join(' ')}`.toLowerCase().includes(q.toLowerCase()));
   const late = (rows || []).filter(r => r.is_late).length;
+  const download = async () => {
+    try {
+      const res = await api.get('/pp/pos/export', { params: { status }, responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+      const a = document.createElement('a'); a.href = url; a.download = `po-list-${status}.xlsx`; document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 200);
+    } catch { toast.error('Download failed'); }
+  };
 
   return (
     <div className="space-y-3" data-testid="po-list-report">
@@ -30,6 +41,7 @@ export default function PoListReport() {
         ))}
         <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search PO, customer, quality, enquiry #" className="h-8 w-72" data-testid="po-list-search" />
         {rows && <span className="text-xs text-zinc-500 ml-auto" data-testid="po-list-count">{shown.length} PO(s){late ? ` · ${late} late` : ''}</span>}
+        <Button size="sm" variant="outline" className="rounded-sm h-8" onClick={download} data-testid="po-list-excel-btn"><Download className="w-4 h-4 mr-1" /> Excel</Button>
       </div>
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">
         <table className="w-full text-xs">
