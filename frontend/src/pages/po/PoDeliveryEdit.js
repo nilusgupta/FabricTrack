@@ -22,7 +22,7 @@ export const PoDeliveryEdit = ({ po, onSaved }) => {
   return (
     <div className="flex items-end gap-2" data-testid="po-delivery-edit">
       <div><div className="text-[10px] uppercase tracking-wide text-zinc-400">Change delivery</div>
-        <Input type="date" value={due} onChange={e => setDue(e.target.value)} className="h-8 w-40 text-sm" data-testid="po-delivery-input" /></div>
+        <Input type="date" min={new Date().toLocaleDateString('en-CA')} value={due} onChange={e => setDue(e.target.value)} className="h-8 w-40 text-sm" data-testid="po-delivery-input" /></div>
       <Button size="sm" variant="outline" className="rounded-sm h-8" disabled={busy || !due || due === po.delivery_date} onClick={save} data-testid="po-delivery-save">Save & re-plan all</Button>
     </div>
   );

@@ -640,7 +640,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                  "image_path": d.get("image_path", ""), "job": by_design.get(d["id"])} for d in designs]
         first = (enqs or designs)[0]
         etas = [r["job"]["projected_end"] for r in rows if r["job"] and r["job"]["projected_end"]]
-        delivery = (designs[0].get("delivery_date") if designs else "") or first.get("po_del_date", "")
+        delivery = min((d.get("delivery_date") or "" for d in designs), default="") or first.get("po_del_date", "")
         return {"po_no": first.get("po_no", po_no), "customer_name": first.get("customer_name") or first.get("party", ""),
                 "quality": (designs[0].get("quality") if designs else "") or first.get("po_quality", ""),
                 "width": designs[0].get("width") if designs else first.get("po_width"), "gsm": designs[0].get("gsm") if designs else first.get("po_gsm"),
@@ -660,6 +660,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     async def po_delivery(po_no: str, body: PoDeliveryIn, request: Request):
         # New delivery date for the whole PO: orders, enquiries and every line job re-planned back from it.
         user = await get_current_user(request)
+        if _d(body.delivery_date) < date.today():
+            raise HTTPException(status_code=400, detail="Delivery date can't be in the past")
         due = _d(body.delivery_date).isoformat()
         rx, enqs = await _po_enquiries(po_no)
         designs = await db.pp_designs.find({"po_no": rx}, {"_id": 0, "id": 1}).to_list(2000)
@@ -677,6 +679,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
 
     async def _po_rows(status):
         from ppt import _job_summary
+        if status not in ("open", "late", "all"):
+            raise HTTPException(status_code=400, detail="status must be open, late or all")
         designs = await db.pp_designs.find({"po_no": {"$nin": ["", None]}}, {"_id": 0}).to_list(10000)
         jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(10000)}
         today = date.today()

@@ -298,3 +298,4 @@
 - 2026-12-07: PO page /po/:poNo (GET /api/pp/po/{po_no:path}) with enquiries, designs, line jobs, overall ETA; admin Reverse whole PO (POST /api/pp/po/{po_no}/reverse, all-or-nothing); lot no on board chips + day sheet.
 - 2026-12-07: Reports → PPT 'PO list' (GET /api/pp/pos?status=open|late|all): per PO delivery, overall ETA, late status, jobs done; links to PO page.
 - 2026-12-07: Line job detail: Due date field with 'Save & re-plan' (PUT due_date + replan-backward), logged in change history.
+- 2026-12-08: PO delivery change re-plans all PO line jobs (POST /api/pp/po/{po}/delivery); PO list Excel (GET /api/pp/pos/export); Dashboard late-PO red card.

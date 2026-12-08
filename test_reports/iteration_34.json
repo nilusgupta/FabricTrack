@@ -1,0 +1,26 @@
+{
+  "summary": "Tested all 3 features using the test PO TPD/1 (jobs PPT-0435/0436), backend and UI. (1) PO delivery change: POST /api/pp/po/{po}/delivery returns 404 for an unknown PO, 400 for a bad date and 401 without login. A far date (+30d) gave late=[] and re-planned both jobs backward (plan_mode=backward, all planned dates on or before the due date). Each job's due_date and change_log were updated with via='PO TPD/1', the enquiry po_del_date and the designs' delivery_date were updated, and the PO dropped off the late list. A near date (+1d) gave late=[PPT-0435, PPT-0436]. In the UI the save button is disabled until the date changes, the confirm dialog text is correct, a green success toast showed for on time and a yellow warning toast listing both late job numbers showed for late, and the Delivery and Overall ETA stats and the input updated after saving. (2) Excel: /api/pp/pos/export with open, late and all returns a valid xlsx with the right headers and the same row count as /api/pp/pos, the late row has Status 'Late', and unauthenticated calls get 401. The UI downloads po-list-open.xlsx, po-list-late.xlsx and po-list-all.xlsx. (3) Dashboard late-PO card: it shows when TPD/1 is late, the PO link opens /po/TPD%2F1, it hides when the PO is on time and when no late POs remain, and 'See PO list' opens /reports?tab=ppt-po-list with that tab active. Cleanup done: TPD/1 enquiry reversed via po-okay reverse and then deleted.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/pp/po/{po_no}/delivery", "issue": "Only needs login (get_current_user), so any logged-in user, of any role, can re-plan every line job on a PO. Consider a role or admin check if that is intended."},
+      {"endpoint": "POST /api/pp/po/{po_no}/delivery", "issue": "A delivery date in the past is accepted with no warning; the frontend date input also has no min."},
+      {"endpoint": "GET /api/pp/pos/export", "issue": "Any status value other than open or late (e.g. status=foo) silently returns all POs and that word goes into the filename. Validate the value or return 400."},
+      {"endpoint": "GET /api/pp/po vs /api/pp/pos", "issue": "The PO page takes delivery from designs[0], but the PO list takes the earliest delivery across designs. If designs on one PO ever have different dates, the two screens disagree. This new endpoint keeps them the same by setting them all."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration34_po_delivery_excel_late.py", "/app/test_reports/pytest/iter34.xml"],
+  "action_items": ["Optional: add a role check to the PO delivery change", "Optional: validate the export status value", "Optional: warn on or block past delivery dates"],
+  "critical_code_review_comments": ["LatePoCard swallows API errors silently (acceptable for a dashboard widget).", "Leftover POs from earlier runs (TEST_PO_cae2d1, TEST_PO_f497f6) still exist in the PO list. They were not created in this run."],
+  "updated_files": ["/app/backend/tests/test_iteration34_po_delivery_excel_late.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100%"},
+  "seed_data_creation": "None. Used the existing TPD/1 provided by the main agent, then reversed and deleted it as instructed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "TPD/1 was removed after testing. The iteration34 test file needs the TPD/1 PO (jobs PPT-0435/0436, enquiry e92c0efe695591a070929d81) and skips if it is missing. Recreate a PO for regression runs."
+}
