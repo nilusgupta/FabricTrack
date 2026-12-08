@@ -9,6 +9,8 @@ from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
+from customer_scope import customer_scope, scoped
+
 DUE_SOON_DAYS = 3
 
 
@@ -249,9 +251,9 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         return out
 
     async def _compute(request: Request, f, page: int, page_size: int):
-        await get_current_user(request)
+        user = await get_current_user(request)
         stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
-        query: Dict[str, Any] = {}
+        query: Dict[str, Any] = scoped({}, await customer_scope(db, user))
         if f["departments"]:
             query["department"] = {"$in": f["departments"]}
         if f["statuses"]:

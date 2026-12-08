@@ -19,6 +19,7 @@ import secrets
 import uuid as uuid_mod
 import requests
 import local_storage
+from customer_scope import customer_scope, scoped, check_customer
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from datetime import datetime, timezone, timedelta
@@ -288,10 +289,12 @@ class DepartmentHierarchyUpdate(BaseModel):
 class CustomerCreate(BaseModel):
     name: str
     team: str = ""
+    sales_users: List[str] = []
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = None
     team: Optional[str] = None
+    sales_users: Optional[List[str]] = None
 
 class FabricTypeCreate(BaseModel):
     name: str
@@ -750,6 +753,7 @@ async def download_file(path: str, request: Request, auth: Optional[str] = Query
 # ─── Voice Notes ───
 @api_router.post("/enquiries/{enquiry_id}/voice-notes")
 async def add_voice_note(enquiry_id: str, request: Request, file: UploadFile = File(...)):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     existing = await db.enquiries.find_one({"id": enquiry_id})
     if not existing:
@@ -782,6 +786,7 @@ async def add_voice_note(enquiry_id: str, request: Request, file: UploadFile = F
 
 @api_router.delete("/enquiries/{enquiry_id}/voice-notes/{note_id}")
 async def delete_voice_note(enquiry_id: str, note_id: str, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admin can delete voice notes")
@@ -789,9 +794,18 @@ async def delete_voice_note(enquiry_id: str, note_id: str, request: Request):
     return {"message": "Voice note deleted"}
 
 # ─── Enquiry Routes ───
+async def _ensure_enquiry_access(request: Request, enquiry_id: str):
+    user = await get_current_user(request)
+    names = await customer_scope(db, user)
+    if names is not None:
+        e = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "customer_name": 1})
+        if e:
+            check_customer(names, e.get("customer_name"))
+    return user
+
 @api_router.get("/enquiries")
 async def get_enquiries(request: Request, stage: Optional[str] = None, department: Optional[str] = None, assigned_to: Optional[str] = None, search: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, status: Optional[str] = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
-    await get_current_user(request)
+    user = await get_current_user(request)
     query = {}
     if stage:
         query[f"stage_values.{stage}"] = {"$exists": True}
@@ -821,6 +835,7 @@ async def get_enquiries(request: Request, stage: Optional[str] = None, departmen
             ]
         }
         query["$and"] = query.get("$and", []) + [search_clause]
+    scoped(query, await customer_scope(db, user))
     total = await db.enquiries.count_documents(query)
     skip = (page - 1) * page_size
     enquiries = await db.enquiries.find(query, {"_id": 0, "history": 0, "voice_notes": 0, "comments": 0}).sort("created_at", -1).skip(skip).limit(page_size).to_list(page_size)
@@ -861,6 +876,7 @@ async def get_enquiries(request: Request, stage: Optional[str] = None, departmen
 
 @api_router.get("/enquiries/{enquiry_id}")
 async def get_enquiry(enquiry_id: str, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     await get_current_user(request)
     enquiry = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0})
     if not enquiry:
@@ -916,6 +932,7 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
     user = await get_current_user(request)
     if not req.customer_name.strip() or not req.fabric_type.strip() or not (req.department or "").strip():
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    check_customer(await customer_scope(db, user), req.customer_name)
     enquiry_id = secrets.token_hex(12)
     now = datetime.now(timezone.utc).isoformat()
     enquiry_number = await get_next_enquiry_number()
@@ -952,6 +969,7 @@ async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File
     user = await get_current_user(request)
     if not customer_name.strip() or not fabric_type.strip() or not department.strip():
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    check_customer(await customer_scope(db, user), customer_name)
     now = datetime.now(timezone.utc).isoformat()
     local_dir = local_storage.uploads_dir()
     created = []
@@ -1070,6 +1088,7 @@ async def _sync_enquiry_to_planner(old, new, user):
 
 @api_router.put("/enquiries/{enquiry_id}")
 async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     existing = await db.enquiries.find_one({"id": enquiry_id})
     if not existing:
@@ -1080,6 +1099,8 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     req_dict = req.model_dump(exclude_unset=True)
     if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("customer_name", "fabric_type", "department")):
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    if "customer_name" in req_dict:
+        check_customer(await customer_scope(db, user), req_dict["customer_name"])
     now = datetime.now(timezone.utc).isoformat()
     changed_stage_ids = []
     # Handle stage_values separately for history tracking
@@ -1212,6 +1233,7 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
 
 @api_router.delete("/enquiries/{enquiry_id}")
 async def delete_enquiry(enquiry_id: str, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     await require_admin(request)
     result = await db.enquiries.delete_one({"id": enquiry_id})
     if result.deleted_count == 0:
@@ -1226,6 +1248,7 @@ class StageCommentCreate(BaseModel):
 
 @api_router.post("/enquiries/{enquiry_id}/comments")
 async def add_stage_comment(enquiry_id: str, req: StageCommentCreate, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     existing = await db.enquiries.find_one({"id": enquiry_id})
     if not existing:
@@ -1255,6 +1278,7 @@ async def add_stage_comment(enquiry_id: str, req: StageCommentCreate, request: R
 # ─── Enquiry Close ───
 @api_router.put("/enquiries/{enquiry_id}/close")
 async def close_enquiry(enquiry_id: str, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admin can close enquiries")
@@ -1273,6 +1297,7 @@ async def close_enquiry(enquiry_id: str, request: Request):
 
 @api_router.put("/enquiries/{enquiry_id}/reopen")
 async def reopen_enquiry(enquiry_id: str, request: Request):
+    await _ensure_enquiry_access(request, enquiry_id)
     user = await get_current_user(request)
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admin can reopen enquiries")
@@ -1428,26 +1453,29 @@ async def update_department_hierarchy(dept_id: str, req: DepartmentHierarchyUpda
 # ─── Customer Master ───
 @api_router.get("/customers")
 async def get_customers(request: Request):
-    await get_current_user(request)
-    customers = await db.customers.find({}, {"_id": 0}).sort("name", 1).to_list(20000)
+    user = await get_current_user(request)
+    customers = await db.customers.find(scoped({}, await customer_scope(db, user), "name"), {"_id": 0}).sort("name", 1).to_list(20000)
     return customers
 
 @api_router.post("/customers")
 async def create_customer(req: CustomerCreate, request: Request):
-    await get_current_user(request)
+    user = await get_current_user(request)
     existing = await db.customers.find_one({"name": req.name})
     if existing:
         raise HTTPException(status_code=400, detail="Customer already exists")
     await _check_team(req.team)
     cust_id = secrets.token_hex(12)
-    doc = {"id": cust_id, "name": req.name, "team": req.team, "created_at": datetime.now(timezone.utc).isoformat()}
+    sales_users = req.sales_users if user.get("role") == "admin" else ([str(user["_id"])] if user.get("role") == "sales" else [])
+    doc = {"id": cust_id, "name": req.name, "team": req.team, "sales_users": sales_users, "created_at": datetime.now(timezone.utc).isoformat()}
     await db.customers.insert_one(doc)
     return {k: v for k, v in doc.items() if k != "_id"}
 
 @api_router.put("/customers/{cust_id}")
 async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
-    await get_current_user(request)
+    user = await get_current_user(request)
     update_data = {k: v for k, v in req.model_dump().items() if v is not None}
+    if "sales_users" in update_data and user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admin can assign sales persons")
     if not update_data:
         raise HTTPException(status_code=400, detail="No fields to update")
     if "team" in update_data:
@@ -1455,6 +1483,7 @@ async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
     old = await db.customers.find_one({"id": cust_id}, {"_id": 0})
     if not old:
         raise HTTPException(status_code=404, detail="Customer not found")
+    check_customer(await customer_scope(db, user), old["name"])
     await db.customers.update_one({"id": cust_id}, {"$set": update_data})
     new_name = update_data.get("name")
     if new_name and new_name != old["name"]:
@@ -1473,6 +1502,18 @@ async def _check_team(team):
     names = [t["name"] for t in (s or {}).get("teams") or SETTINGS_DEFAULTS["teams"]]
     if team not in names:
         raise HTTPException(status_code=400, detail=f"Team must be one of: {', '.join(names)}")
+
+class AssignSalesIn(BaseModel):
+    customer_ids: List[str]
+    user_id: str
+    remove: bool = False
+
+@api_router.post("/customers/assign-sales")
+async def assign_sales(req: AssignSalesIn, request: Request):
+    await require_admin(request)
+    op = {"$pull": {"sales_users": req.user_id}} if req.remove else {"$addToSet": {"sales_users": req.user_id}}
+    r = await db.customers.update_many({"id": {"$in": req.customer_ids}}, op)
+    return {"updated": r.modified_count}
 
 @api_router.delete("/customers/{cust_id}")
 async def delete_customer(cust_id: str, request: Request):
@@ -1523,14 +1564,15 @@ async def delete_fabric_type(fab_id: str, request: Request):
 @api_router.get("/dashboard")
 async def get_dashboard(request: Request):
     import asyncio
-    await get_current_user(request)
+    user = await get_current_user(request)
+    base = scoped({}, await customer_scope(db, user))
     stages = await get_cached("stages", lambda: db.stages.find({}, {"_id": 0}).sort("order", 1).to_list(100))
     # Parallel queries
-    total_f = db.enquiries.count_documents({})
+    total_f = db.enquiries.count_documents(base)
     users_f = db.users.count_documents({})
-    by_dept_f = db.enquiries.aggregate([{"$group": {"_id": "$department", "count": {"$sum": 1}}}]).to_list(100)
-    recent_f = db.enquiries.find({}, {"_id": 0}).sort("created_at", -1).limit(5).to_list(5)
-    stage_counts = [db.enquiries.count_documents({f"stage_values.{s['id']}": {"$exists": True}}) for s in stages]
+    by_dept_f = db.enquiries.aggregate([{"$match": base}, {"$group": {"_id": "$department", "count": {"$sum": 1}}}]).to_list(100)
+    recent_f = db.enquiries.find(base, {"_id": 0}).sort("created_at", -1).limit(5).to_list(5)
+    stage_counts = [db.enquiries.count_documents({**base, f"stage_values.{s['id']}": {"$exists": True}}) for s in stages]
     results = await asyncio.gather(total_f, users_f, by_dept_f, recent_f, *stage_counts)
     total = results[0]
     users_count = results[1]
@@ -1550,10 +1592,11 @@ async def report_enquiries(request: Request, start_date: Optional[str] = None, e
     import json as _json
     user = await get_current_user(request)
     query = {}
-    # Non-admin users can only see enquiries in their department
-    if user.get("role") != "admin":
-        user_dept = user.get("department", "")
-        query["department"] = user_dept
+    # Sales persons: only their customers; other non-admins: only their department
+    names = await customer_scope(db, user)
+    scoped(query, names)
+    if user.get("role") != "admin" and names is None:
+        query["department"] = user.get("department", "")
     elif department:
         query["department"] = department
     if start_date:
@@ -1608,12 +1651,12 @@ async def report_enquiries(request: Request, start_date: Optional[str] = None, e
 
 @api_router.get("/reports/stage-summary")
 async def report_stage_summary(request: Request):
-    await get_current_user(request)
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
     stages = await db.stages.find({}, {"_id": 0}).sort("order", 1).to_list(100)
     summary = []
     for s in stages:
-        count = await db.enquiries.count_documents({f"stage_values.{s['id']}": {"$exists": True}})
-        filled_count = await db.enquiries.count_documents({
+        count = await db.enquiries.count_documents({**base, f"stage_values.{s['id']}": {"$exists": True}})
+        filled_count = await db.enquiries.count_documents({**base,
             f"stage_values.{s['id']}.value": {"$exists": True, "$ne": ""}
         })
         summary.append({
@@ -1625,12 +1668,12 @@ async def report_stage_summary(request: Request):
 
 @api_router.get("/reports/user-performance")
 async def report_user_performance(request: Request):
-    await get_current_user(request)
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
     users = await db.users.find({}, {"password_hash": 0}).to_list(1000)
     performance = []
     for u in users:
         uid = str(u["_id"])
-        total_assigned = await db.enquiries.count_documents({"assigned_to": uid})
+        total_assigned = await db.enquiries.count_documents({**base, "assigned_to": uid})
         changes_made = await db.enquiry_history.count_documents({"changed_by": uid})
         performance.append({
             "user_id": uid, "user_name": u["name"],
@@ -1641,8 +1684,8 @@ async def report_user_performance(request: Request):
 
 @api_router.get("/reports/department")
 async def report_department(request: Request):
-    await get_current_user(request)
-    pipeline = [{"$group": {"_id": "$department", "total": {"$sum": 1}}}]
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
+    pipeline = [{"$match": base}, {"$group": {"_id": "$department", "total": {"$sum": 1}}}]
     raw = await db.enquiries.aggregate(pipeline).to_list(100)
     stages = await db.stages.find({}, {"_id": 0}).sort("order", 1).to_list(100)
     result = []
@@ -1650,7 +1693,7 @@ async def report_department(request: Request):
         dept_name = dept["_id"] or "Unassigned"
         stage_breakdown = []
         for s in stages:
-            count = await db.enquiries.count_documents({
+            count = await db.enquiries.count_documents({**base,
                 "department": dept["_id"],
                 f"stage_values.{s['id']}": {"$exists": True}
             })
@@ -1661,7 +1704,7 @@ async def report_department(request: Request):
 # ─── Pending Stages Report ───
 @api_router.get("/reports/pending-stages")
 async def report_pending_stages(request: Request):
-    await get_current_user(request)
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
     depts = await db.departments.find({}, {"_id": 0}).to_list(100)
     stages = {s["id"]: s for s in await db.stages.find({}, {"_id": 0}).to_list(100)}
     users_list = await db.users.find({}, {"password_hash": 0}).to_list(1000)
@@ -1672,7 +1715,7 @@ async def report_pending_stages(request: Request):
         if not hierarchy:
             continue
         sorted_h = sorted(hierarchy, key=lambda x: x.get("order", 0))
-        enquiries = await db.enquiries.find({"department": dept["name"], "status": {"$ne": "closed"}}, {"_id": 0}).to_list(5000)
+        enquiries = await db.enquiries.find({**base, "department": dept["name"], "status": {"$ne": "closed"}}, {"_id": 0}).to_list(5000)
         for enq in enquiries:
             sv = enq.get("stage_values", {})
             for i, h in enumerate(sorted_h):
@@ -1706,7 +1749,7 @@ async def report_pending_stages(request: Request):
 # ─── User Stages Report (Pending + Done) ───
 @api_router.get("/reports/user-stages")
 async def report_user_stages(request: Request, filter_department: Optional[str] = None, filter_user: Optional[str] = None, filter_stage: Optional[str] = None):
-    await get_current_user(request)
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
     depts = await get_cached("departments", lambda: db.departments.find({}, {"_id": 0}).to_list(100))
     all_stages = {s["id"]: s for s in await get_cached("stages", lambda: db.stages.find({}, {"_id": 0}).to_list(100))}
     # Only the fields needed for the report — drops webauthn_credentials, etc.
@@ -1735,7 +1778,7 @@ async def report_user_stages(request: Request, filter_department: Optional[str] 
     # Project only fields needed for the report (drops heavy arrays like history, voice_notes, comments).
     dept_names = [d["name"] for d in active_depts]
     all_enquiries = await db.enquiries.find(
-        {"department": {"$in": dept_names}},
+        {**base, "department": {"$in": dept_names}},
         {"_id": 0, "id": 1, "customer_name": 1, "style_no": 1, "fabric_type": 1,
          "image_path": 1, "department": 1, "status": 1, "created_at": 1, "stage_values": 1}
     ).to_list(10000)
@@ -1849,7 +1892,7 @@ async def report_user_stages(request: Request, filter_department: Optional[str] 
 # ─── User Stages Excel Export ───
 @api_router.get("/reports/user-stages/export-excel")
 async def export_user_stages_excel(request: Request, filter_department: Optional[str] = None, filter_user: Optional[str] = None, filter_stage: Optional[str] = None):
-    await get_current_user(request)
+    base = scoped({}, await customer_scope(db, await get_current_user(request)))
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     # Reuse the user-stages logic
@@ -1879,7 +1922,7 @@ async def export_user_stages_excel(request: Request, filter_department: Optional
     # Single aggregation-style fetch
     dept_names = [d["name"] for d in active_depts]
     all_enquiries = await db.enquiries.find(
-        {"department": {"$in": dept_names}} if dept_names else {"_id": None},
+        {**base, "department": {"$in": dept_names}} if dept_names else {"_id": None},
         {"_id": 0, "id": 1, "customer_name": 1, "style_no": 1, "fabric_type": 1,
          "image_path": 1, "department": 1, "status": 1, "created_at": 1, "stage_values": 1}
     ).to_list(10000)
@@ -1989,7 +2032,8 @@ async def export_user_stages_excel(request: Request, filter_department: Optional
 @api_router.get("/reports/export-excel")
 async def export_excel(request: Request, department: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, rate: Optional[str] = None, po_no: Optional[str] = None, po_del_date: Optional[str] = None, fabric_received: Optional[str] = None, qty_received: Optional[str] = None, created_by: Optional[str] = None, start_date: Optional[str] = None, end_date: Optional[str] = None, stage_filters: Optional[str] = None, status: Optional[str] = None):
     import json as _json
-    await get_current_user(request)
+    user = await get_current_user(request)
+    names = await customer_scope(db, user)
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
     from openpyxl.drawing.image import Image as XlImage
@@ -2047,6 +2091,7 @@ async def export_excel(request: Request, department: Optional[str] = None, custo
                     query[f"stage_values.{stage_id}.value"] = {"$regex": val, "$options": "i"}
         except (_json.JSONDecodeError, TypeError):
             pass
+    scoped(query, names)
     enquiries = await db.enquiries.find(query, {"_id": 0}).sort("created_at", -1).to_list(5000)
 
     wb = openpyxl.Workbook()

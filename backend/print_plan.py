@@ -2,6 +2,7 @@
 lot & design registers with ready checks, print groups, daily printer plan with changeovers,
 job tickets, line balance, reprints, team / party / dashboard reports, line capacity."""
 import re
+from customer_scope import customer_scope, check_customer
 import secrets
 from datetime import datetime, timezone, timedelta, date
 from typing import Optional, List, Dict, Literal
@@ -389,8 +390,10 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/designs")
     async def list_designs(request: Request, lot_id: Optional[str] = None, status: Optional[str] = None, search: Optional[str] = None,
                            for_line: bool = False, enquiry_id: Optional[str] = None):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         views = await design_views(include_unassigned=True)
+        if names is not None:
+            views = [v for v in views if v.get("party") in names]
         if enquiry_id:
             views = [v for v in views if v.get("enquiry_id") == enquiry_id]
         from ppt import _job_summary
@@ -620,11 +623,12 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     async def po_view(po_no: str, request: Request):
         # Everything on one PO: its enquiries, order-list designs and their line jobs with overall ETA.
         from ppt import _job_summary
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         rx, enqs = await _po_enquiries(po_no)
         designs = await db.pp_designs.find({"po_no": rx}, {"_id": 0}).to_list(2000)
         if not enqs and not designs:
             raise HTTPException(status_code=404, detail=f"PO {po_no} not found")
+        check_customer(names, (enqs[0].get("customer_name") if enqs else designs[0].get("party")))
         jobs = await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(2000)
         mnames = {m["id"]: m["name"] async for m in db.ppt_machines.find({}, {"_id": 0, "id": 1, "name": 1})}
         today = date.today()
@@ -667,6 +671,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         designs = await db.pp_designs.find({"po_no": rx}, {"_id": 0, "id": 1}).to_list(2000)
         if not designs:
             raise HTTPException(status_code=404, detail=f"PO {po_no} not found")
+        check_customer(await customer_scope(db, user), (enqs[0].get("customer_name") if enqs else ""))
         await db.pp_designs.update_many({"po_no": rx}, {"$set": {"delivery_date": due}})
         await db.enquiries.update_many({"id": {"$in": [e["id"] for e in enqs]}}, {"$set": {"po_del_date": due, "updated_at": _now()}})
         jobs, late = [], []
@@ -714,17 +719,18 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/pos")
     async def po_list(request: Request, status: str = "open"):
         # One row per PO: delivery vs overall ETA from its line jobs.
-        await get_current_user(request)
-        return await _po_rows(status)
+        names = await customer_scope(db, await get_current_user(request))
+        rows = await _po_rows(status)
+        return rows if names is None else [r for r in rows if r["customer_name"] in names]
 
     @router.get("/pos/export")
     async def po_list_export(request: Request, status: str = "open"):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         import io
         from fastapi.responses import StreamingResponse
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
-        rows = await _po_rows(status)
+        rows = [r for r in await _po_rows(status) if names is None or r["customer_name"] in names]
         wb = Workbook()
         ws = wb.active
         ws.title = "PO list"

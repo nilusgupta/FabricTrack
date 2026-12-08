@@ -9,6 +9,8 @@ import { ImportCustomersButton } from './planner/print/ImportCustomersButton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui/table';
 import { Plus, Pencil, Trash2, UserCircle, Search } from 'lucide-react';
 import { toast } from 'sonner';
+import { useAuth } from '../contexts/AuthContext';
+import { SalesAssignBar, SalesPersonPicker } from './customers/SalesPersons';
 
 const PAGE_SIZE = 50; // Render in chunks to avoid freezing on large customer lists
 
@@ -17,7 +19,13 @@ export default function CustomerMasterPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editItem, setEditItem] = useState(null);
-  const [form, setForm] = useState({ name: '', team: '' });
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const [salesUsers, setSalesUsers] = useState([]);
+  const [salesFilter, setSalesFilter] = useState('');
+  useEffect(() => { if (isAdmin) api.get('/users').then(r => setSalesUsers(r.data.filter(u => u.role === 'sales' && u.is_active !== false))).catch(() => {}); }, [isAdmin]);
+  const salesName = Object.fromEntries(salesUsers.map(u => [u._id, u.name]));
+  const [form, setForm] = useState({ name: '', team: '', sales_users: [] });
   const [teams, setTeams] = useState([]);
   useEffect(() => { api.get('/pp/settings').then(r => setTeams(r.data.teams.map(t => t.name))).catch(() => {}); }, []);
   const [search, setSearch] = useState('');
@@ -34,8 +42,8 @@ export default function CustomerMasterPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '' }); setDialogOpen(true); };
-  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '' }); setDialogOpen(true); };
+  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '', sales_users: [] }); setDialogOpen(true); };
+  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '', sales_users: c.sales_users || [] }); setDialogOpen(true); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -43,7 +51,7 @@ export default function CustomerMasterPage() {
     setSaving(true);
     try {
       if (editItem) {
-        await api.put(`/customers/${editItem.id}`, form);
+        await api.put(`/customers/${editItem.id}`, isAdmin ? form : { name: form.name, team: form.team });
         toast.success('Customer updated');
       } else {
         await api.post('/customers', form);
@@ -61,12 +69,12 @@ export default function CustomerMasterPage() {
   // Client-side filter + chunked render to keep large lists responsive
   const filteredCustomers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return customers;
-    return customers.filter(c => c.name?.toLowerCase().includes(q));
-  }, [customers, search]);
+    return customers.filter(c => (!q || c.name?.toLowerCase().includes(q))
+      && (!salesFilter || (salesFilter === 'none' ? !(c.sales_users || []).length : (c.sales_users || []).includes(salesFilter))));
+  }, [customers, search, salesFilter]);
 
   // Reset visible window when search changes
-  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [search]);
+  useEffect(() => { setVisibleCount(PAGE_SIZE); }, [search, salesFilter]);
 
   const visibleCustomers = filteredCustomers.slice(0, visibleCount);
   const hasMore = visibleCount < filteredCustomers.length;
@@ -106,6 +114,7 @@ export default function CustomerMasterPage() {
                   {teams.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </div>
+              {isAdmin && <SalesPersonPicker users={salesUsers} value={form.sales_users} onChange={v => setForm({ ...form, sales_users: v })} />}
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} className="rounded-sm border-zinc-200">Cancel</Button>
                 <Button type="submit" disabled={saving} data-testid="customer-save-button" className="bg-zinc-900 hover:bg-zinc-800 text-white rounded-sm">{saving ? 'Saving...' : (editItem ? 'Update' : 'Create')}</Button>
@@ -117,8 +126,8 @@ export default function CustomerMasterPage() {
       </div>
       <Card className="bg-white border-zinc-200 rounded-sm">
         <CardContent className="p-0">
-          <div className="p-3 border-b border-zinc-200">
-            <div className="relative max-w-sm">
+          <div className="p-3 border-b border-zinc-200 flex flex-wrap items-center gap-2">
+            <div className="relative max-w-sm flex-1 min-w-[200px]">
               <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
               <Input
                 value={search}
@@ -128,29 +137,32 @@ export default function CustomerMasterPage() {
                 data-testid="customer-search"
               />
             </div>
+            {isAdmin && <SalesAssignBar users={salesUsers} filter={salesFilter} setFilter={setSalesFilter} shown={filteredCustomers} onDone={fetchData} />}
           </div>
           <Table>
             <TableHeader>
               <TableRow className="bg-zinc-50 hover:bg-zinc-50">
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Name</TableHead>
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Team</TableHead>
+                {isAdmin && <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Sales persons</TableHead>}
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500 w-[100px]">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {loading ? (
-                [...Array(3)].map((_, i) => <TableRow key={i}><TableCell colSpan={3}><div className="h-4 bg-zinc-100 rounded-sm animate-pulse" /></TableCell></TableRow>)
+                [...Array(3)].map((_, i) => <TableRow key={i}><TableCell colSpan={4}><div className="h-4 bg-zinc-100 rounded-sm animate-pulse" /></TableCell></TableRow>)
               ) : filteredCustomers.length === 0 ? (
-                <TableRow><TableCell colSpan={3} className="text-center py-8 text-zinc-400">{search ? 'No customers match your search' : 'No customers yet'}</TableCell></TableRow>
+                <TableRow><TableCell colSpan={4} className="text-center py-8 text-zinc-400">{search ? 'No customers match your search' : 'No customers yet'}</TableCell></TableRow>
               ) : (
                 visibleCustomers.map(c => (
                   <TableRow key={c.id} data-testid={`customer-row-${c.id}`}>
                     <TableCell className="font-medium text-zinc-900">{c.name}</TableCell>
                     <TableCell className="text-zinc-600 text-sm" data-testid={`customer-team-${c.id}`}>{c.team || '—'}</TableCell>
+                    {isAdmin && <TableCell className="text-zinc-600 text-sm" data-testid={`customer-sales-${c.id}`}>{(c.sales_users || []).map(id => salesName[id]).filter(Boolean).join(', ') || '—'}</TableCell>}
                     <TableCell>
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" onClick={() => openEdit(c)} data-testid={`edit-customer-${c.id}`}><Pencil className="w-3.5 h-3.5 text-zinc-500" /></Button>
-                        <Button variant="ghost" size="sm" onClick={() => handleDelete(c.id)} data-testid={`delete-customer-${c.id}`}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>
+                        {isAdmin && <Button variant="ghost" size="sm" onClick={() => handleDelete(c.id)} data-testid={`delete-customer-${c.id}`}><Trash2 className="w-3.5 h-3.5 text-red-500" /></Button>}
                       </div>
                     </TableCell>
                   </TableRow>

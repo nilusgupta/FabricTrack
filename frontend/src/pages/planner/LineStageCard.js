@@ -5,7 +5,7 @@ export const GROUPS = [['late', 'Late', 'text-rose-600'], ['today', 'Running tod
 
 const Row = ({ it }) => (
   <li className="flex items-center justify-between gap-2 text-xs py-1 border-t border-zinc-100 first:border-0">
-    <span className="min-w-0 truncate"><b>{it.job_no}</b> · {it.design_no}{it.enquiry_number ? ` · #${it.enquiry_number}` : ''} · {it.customer_name || '—'}</span>
+    <span className="min-w-0 truncate">{it.enquiry_number ? <b className="text-zinc-900">#{it.enquiry_number} · </b> : ''}<b>{it.job_no}</b> · {it.design_no} · {it.customer_name || '—'}</span>
     <span className="shrink-0 text-zinc-500 tabular-nums">{it.metres} m · {it.done_date ? `done ${fmtDay(it.done_date)}` : `${fmtDay(it.start)}${it.end !== it.start ? `–${fmtDay(it.end)}` : ''}`}</span>
   </li>
 );

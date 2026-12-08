@@ -11,6 +11,7 @@ from fastapi import APIRouter, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from print_plan import SETTINGS_DEFAULTS, speed_capacity
+from customer_scope import customer_scope, scoped
 from pydantic import BaseModel, Field
 
 OP_STATUSES = ["planned", "in_progress", "done", "on_hold", "rejected"]
@@ -355,8 +356,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     # ---------- jobs ----------
     @router.get("/jobs")
     async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None, enquiry_id: Optional[str] = None):
-        await get_current_user(request)
+        user = await get_current_user(request)
         q = {"enquiry_id": enquiry_id} if enquiry_id else {}
+        scoped(q, await customer_scope(db, user))
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}, {"lot_no": rx}]
@@ -638,7 +640,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     # ---------- responsibility report ----------
     @router.get("/reports/line-stages")
     async def line_stage_report(request: Request, day: Optional[str] = None):
-        await get_current_user(request)
+        names = await customer_scope(db, await get_current_user(request))
         today = _d(day) if day else date.today()
         soon = today + timedelta(days=3)
         machines = await _machines(active_only=True)
@@ -646,6 +648,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                          "late": [], "today": [], "upcoming": [], "done": []} for m in machines}
         jobs = await db.ppt_jobs.find({"status": {"$ne": "completed"}}, {"_id": 0}).to_list(3000)
         jobs += await db.ppt_jobs.find({"status": "completed", "ops.done_date": today.isoformat()}, {"_id": 0}).to_list(500)
+        if names is not None:
+            jobs = [j for j in jobs if j.get("customer_name") in names]
         for j in jobs:
             for op in j["ops"]:
                 row = out.get(op["machine_id"])

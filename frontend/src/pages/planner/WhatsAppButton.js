@@ -16,7 +16,7 @@ export const waText = (name, day, stages) => {
     GROUPS.forEach(([k, l]) => {
       if (!s[k].length) return;
       lines.push(`${l} (${s[k].length}):`);
-      s[k].forEach(it => lines.push(`• ${it.job_no} ${it.design_no} – ${it.customer_name || ''} – ${it.metres} m${it.done_date ? '' : ` – ${fmtDay(it.start)}`}`));
+      s[k].forEach(it => lines.push(`• ${it.enquiry_number ? `#${it.enquiry_number} ` : ''}${it.job_no} ${it.design_no} – ${it.customer_name || ''} – ${it.metres} m${it.done_date ? '' : ` – ${fmtDay(it.start)}`}`));
     });
     if (!GROUPS.some(([k]) => s[k].length)) lines.push('Nothing planned.');
   });
