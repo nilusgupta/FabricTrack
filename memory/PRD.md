@@ -300,3 +300,4 @@
 - 2026-12-07: Line job detail: Due date field with 'Save & re-plan' (PUT due_date + replan-backward), logged in change history.
 - 2026-12-08: PO delivery change re-plans all PO line jobs (POST /api/pp/po/{po}/delivery); PO list Excel (GET /api/pp/pos/export); Dashboard late-PO red card.
 - 2026-12-08: Sales persons see only assigned customers (customer.sales_users; customer_scope.py) across enquiries, reports, dashboard, Stage ETA, PO list/page, order list, line jobs, line-stage report. Admin assigns per customer or bulk (POST /api/customers/assign-sales). Line-stage report rows lead with enquiry #.
+- 2026-12-09: Customer WhatsApp number; PO page 'Send status to customer' (wa.me with PO, delivery, expected ready, per-design stage; opens contact picker if no number).

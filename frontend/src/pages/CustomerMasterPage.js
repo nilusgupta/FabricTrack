@@ -25,7 +25,7 @@ export default function CustomerMasterPage() {
   const [salesFilter, setSalesFilter] = useState('');
   useEffect(() => { if (isAdmin) api.get('/users').then(r => setSalesUsers(r.data.filter(u => u.role === 'sales' && u.is_active !== false))).catch(() => {}); }, [isAdmin]);
   const salesName = Object.fromEntries(salesUsers.map(u => [u._id, u.name]));
-  const [form, setForm] = useState({ name: '', team: '', sales_users: [] });
+  const [form, setForm] = useState({ name: '', team: '', whatsapp: '', sales_users: [] });
   const [teams, setTeams] = useState([]);
   useEffect(() => { api.get('/pp/settings').then(r => setTeams(r.data.teams.map(t => t.name))).catch(() => {}); }, []);
   const [search, setSearch] = useState('');
@@ -42,8 +42,8 @@ export default function CustomerMasterPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '', sales_users: [] }); setDialogOpen(true); };
-  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '', sales_users: c.sales_users || [] }); setDialogOpen(true); };
+  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '', whatsapp: '', sales_users: [] }); setDialogOpen(true); };
+  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '', whatsapp: c.whatsapp || '', sales_users: c.sales_users || [] }); setDialogOpen(true); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -51,7 +51,7 @@ export default function CustomerMasterPage() {
     setSaving(true);
     try {
       if (editItem) {
-        await api.put(`/customers/${editItem.id}`, isAdmin ? form : { name: form.name, team: form.team });
+        await api.put(`/customers/${editItem.id}`, isAdmin ? form : { name: form.name, team: form.team, whatsapp: form.whatsapp });
         toast.success('Customer updated');
       } else {
         await api.post('/customers', form);
@@ -113,6 +113,10 @@ export default function CustomerMasterPage() {
                   <option value="">No team</option>
                   {teams.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
+              </div>
+              <div className="space-y-2">
+                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">WhatsApp number</Label>
+                <Input value={form.whatsapp} onChange={e => setForm({ ...form, whatsapp: e.target.value })} placeholder="e.g. 9876543210" data-testid="customer-whatsapp-input" className="border-zinc-200" />
               </div>
               {isAdmin && <SalesPersonPicker users={salesUsers} value={form.sales_users} onChange={v => setForm({ ...form, sales_users: v })} />}
               <div className="flex justify-end gap-2">

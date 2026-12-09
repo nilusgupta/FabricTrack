@@ -23,13 +23,14 @@ export const waText = (name, day, stages) => {
   return lines.join('\n');
 };
 
-export const WhatsAppButton = ({ phone, text, testId }) => {
+export const WhatsAppButton = ({ phone, text, testId, label = 'Send on WhatsApp', allowNoNumber = false }) => {
   const num = waNumber(phone);
+  const ok = num || allowNoNumber;
   return (
-    <Button size="sm" variant="outline" className="rounded-sm text-emerald-700 border-emerald-200 hover:bg-emerald-50" disabled={!num} data-testid={testId}
-      title={num ? 'Opens WhatsApp with this report typed in' : 'Add a WhatsApp number for this user in Users'}
-      onClick={() => window.open(`https://wa.me/${num}?text=${encodeURIComponent(text)}`, '_blank', 'noopener')}>
-      <MessageCircle className="w-4 h-4 mr-1.5" /> {num ? 'Send on WhatsApp' : 'No WhatsApp number'}
+    <Button size="sm" variant="outline" className="rounded-sm text-emerald-700 border-emerald-200 hover:bg-emerald-50" disabled={!ok} data-testid={testId}
+      title={num ? 'Opens WhatsApp with the message typed in' : allowNoNumber ? 'No number saved – pick the chat in WhatsApp' : 'Add a WhatsApp number for this user in Users'}
+      onClick={() => window.open(`https://wa.me/${num}?text=${encodeURIComponent(typeof text === 'function' ? text() : text)}`, '_blank', 'noopener')}>
+      <MessageCircle className="w-4 h-4 mr-1.5" /> {ok ? label : 'No WhatsApp number'}
     </Button>
   );
 };

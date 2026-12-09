@@ -645,7 +645,9 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         first = (enqs or designs)[0]
         etas = [r["job"]["projected_end"] for r in rows if r["job"] and r["job"]["projected_end"]]
         delivery = min((d.get("delivery_date") or "" for d in designs), default="") or first.get("po_del_date", "")
-        return {"po_no": first.get("po_no", po_no), "customer_name": first.get("customer_name") or first.get("party", ""),
+        cname = first.get("customer_name") or first.get("party", "")
+        cust = await db.customers.find_one({"name": cname}, {"_id": 0, "whatsapp": 1}) or {}
+        return {"po_no": first.get("po_no", po_no), "customer_name": cname, "customer_whatsapp": cust.get("whatsapp", ""),
                 "quality": (designs[0].get("quality") if designs else "") or first.get("po_quality", ""),
                 "width": designs[0].get("width") if designs else first.get("po_width"), "gsm": designs[0].get("gsm") if designs else first.get("po_gsm"),
                 "delivery_date": delivery, "eta_date": max(etas) if etas else "",

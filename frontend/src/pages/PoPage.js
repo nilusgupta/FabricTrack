@@ -9,6 +9,8 @@ import { fmtDay } from './planner/plannerUtils';
 import EnquiryThumbnail from './enquiries/EnquiryThumbnail';
 import { PoDesignRow } from './po/PoDesignRow';
 import { PoDeliveryEdit } from './po/PoDeliveryEdit';
+import { WhatsAppButton } from './planner/WhatsAppButton';
+import { poShareText } from './po/poShareText';
 
 const Stat = ({ label, value, testId, warn }) => (
   <div><div className="text-[10px] uppercase tracking-wide text-zinc-400">{label}</div>
@@ -44,11 +46,14 @@ export default function PoPage() {
           <h1 className="text-2xl font-bold text-zinc-900" data-testid="po-title">PO {po.po_no}</h1>
           <p className="text-sm text-zinc-500">{po.customer_name} · {po.quality || '—'}{po.width ? ` · ${po.width}"` : ''}{po.gsm ? ` · ${po.gsm} GSM` : ''}</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        <WhatsAppButton phone={po.customer_whatsapp} text={() => poShareText(po)} allowNoNumber label={po.customer_whatsapp ? 'Send status to customer' : 'Send status on WhatsApp'} testId="po-share-wa-btn" />
         {user?.role === 'admin' && po.enquiries.length > 0 && (
           <Button variant="outline" size="sm" disabled={busy} onClick={reverse} className="border-rose-200 text-rose-700 hover:bg-rose-50" data-testid="po-reverse-all-btn">
             <Undo2 className="w-3.5 h-3.5 mr-1" /> Reverse whole PO
           </Button>
         )}
+        </div>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 border border-zinc-200 bg-white rounded-sm p-4">
         <Stat label="Delivery" value={fmtDay(po.delivery_date)} testId="po-delivery" />

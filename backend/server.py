@@ -289,11 +289,13 @@ class DepartmentHierarchyUpdate(BaseModel):
 class CustomerCreate(BaseModel):
     name: str
     team: str = ""
+    whatsapp: str = ""
     sales_users: List[str] = []
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = None
     team: Optional[str] = None
+    whatsapp: Optional[str] = None
     sales_users: Optional[List[str]] = None
 
 class FabricTypeCreate(BaseModel):
@@ -1466,7 +1468,7 @@ async def create_customer(req: CustomerCreate, request: Request):
     await _check_team(req.team)
     cust_id = secrets.token_hex(12)
     sales_users = req.sales_users if user.get("role") == "admin" else ([str(user["_id"])] if user.get("role") == "sales" else [])
-    doc = {"id": cust_id, "name": req.name, "team": req.team, "sales_users": sales_users, "created_at": datetime.now(timezone.utc).isoformat()}
+    doc = {"id": cust_id, "name": req.name, "team": req.team, "whatsapp": req.whatsapp.strip(), "sales_users": sales_users, "created_at": datetime.now(timezone.utc).isoformat()}
     await db.customers.insert_one(doc)
     return {k: v for k, v in doc.items() if k != "_id"}
 
