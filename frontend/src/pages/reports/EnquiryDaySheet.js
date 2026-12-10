@@ -38,15 +38,19 @@ const StageCard = ({ g }) => (
   </div>
 );
 
-export default function EnquiryDaySheet({ departments }) {
+export default function EnquiryDaySheet({ departments, stages = [] }) {
   const [day, setDay] = useState(new Date().toLocaleDateString('en-CA'));
   const [dept, setDept] = useState('');
   const [data, setData] = useState(null);
+  const [picked, setPicked] = useState(() => { try { return JSON.parse(localStorage.getItem('eds-stages') || '[]'); } catch { return []; } });
+  useEffect(() => { localStorage.setItem('eds-stages', JSON.stringify(picked)); }, [picked]);
+  const toggle = (id) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
   useEffect(() => {
     setData(null);
     api.get('/reports/stage-eta/day-sheet', { params: { day, departments: dept || undefined } }).then(r => setData(r.data)).catch(() => setData({ stages: [] }));
   }, [day, dept]);
-  const tot = (k) => (data?.stages || []).reduce((n, g) => n + g[k].length, 0);
+  const shown = (data?.stages || []).filter(g => !picked.length || picked.includes(g.stage_id));
+  const tot = (k) => shown.reduce((n, g) => n + g[k].length, 0);
 
   return (
     <div className="space-y-4" data-testid="enquiry-day-sheet">
@@ -61,9 +65,24 @@ export default function EnquiryDaySheet({ departments }) {
         <Button size="sm" variant="outline" className="h-9 rounded-sm" onClick={() => window.print()} data-testid="eds-print"><Printer className="w-4 h-4 mr-1" /> Print</Button>
         {data && <span className="text-xs text-zinc-500 ml-auto" data-testid="eds-summary">{fmtDay(data.date)} · {tot('carried')} carried forward · {tot('due')} due · {tot('done')} done</span>}
       </div>
+      <div className="flex flex-wrap items-center gap-1 print:hidden" data-testid="eds-stage-filter">
+        <span className="text-[10px] uppercase tracking-wide text-zinc-500 mr-1">Stages</span>
+        <button type="button" onClick={() => setPicked([])} data-testid="eds-stage-all"
+          className={`text-xs px-2 py-1 border rounded-sm transition-colors ${!picked.length ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>All</button>
+        {[...stages].sort((a, b) => (a.order || 0) - (b.order || 0)).map(st => {
+          const n = (data?.stages || []).find(g => g.stage_id === st.id);
+          const count = n ? n.carried.length + n.due.length : 0;
+          return (
+            <button key={st.id} type="button" onClick={() => toggle(st.id)} data-testid={`eds-stage-chip-${st.id}`}
+              className={`text-xs px-2 py-1 border rounded-sm transition-colors ${picked.includes(st.id) ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>
+              {st.name}{count ? <span className={`ml-1 px-1 rounded-sm text-[10px] font-semibold ${picked.includes(st.id) ? 'bg-white text-zinc-900' : 'bg-rose-100 text-rose-700'}`}>{count}</span> : ''}
+            </button>
+          );
+        })}
+      </div>
       <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done.</p>
-      {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !data.stages.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
-        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{data.stages.map(g => <StageCard key={g.stage_id} g={g} />)}</div>
+      {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !shown.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
+        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} />)}</div>
       )}
     </div>
   );

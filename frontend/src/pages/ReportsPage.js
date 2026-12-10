@@ -67,7 +67,7 @@ export default function ReportsPage() {
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
-        <TabsContent value="daysheet"><EnquiryDaySheet departments={departments} /></TabsContent>
+        <TabsContent value="daysheet"><EnquiryDaySheet departments={departments} stages={stages} /></TabsContent>
         <TabsContent value="ppt-po-list"><PoListReport /></TabsContent>
         <TabsContent value="ppt-line-stages"><LineStageReport /></TabsContent>
         <TabsContent value="ppt-utilisation"><UtilisationTab /></TabsContent>
