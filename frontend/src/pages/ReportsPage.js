@@ -14,6 +14,7 @@ import UtilisationTab from './planner/UtilisationTab';
 import PlanVsActualTab from './planner/PlanVsActualTab';
 import LineStageReport from './planner/LineStageReport';
 import PoListReport from './reports/PoListReport';
+import EnquiryDaySheet from './reports/EnquiryDaySheet';
 
 const PPT_TABS = [['po-list', 'PO list'], ['line-stages', 'Line stages'], ['utilisation', 'Utilisation'], ['actual', 'Plan vs actual']];
 
@@ -52,6 +53,7 @@ export default function ReportsPage() {
             <TabsTrigger value="departments" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-departments"><Building2 className="w-3 h-3 mr-1.5 hidden sm:block" /> Dept</TabsTrigger>
             <TabsTrigger value="pending" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-pending"><ClipboardList className="w-3 h-3 mr-1.5 hidden sm:block" /> User Stages</TabsTrigger>
             <TabsTrigger value="eta" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-eta"><CalendarClock className="w-3 h-3 mr-1.5 hidden sm:block" /> Stage ETA</TabsTrigger>
+            <TabsTrigger value="daysheet" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-daysheet"><CalendarClock className="w-3 h-3 mr-1.5 hidden sm:block" /> Day sheet</TabsTrigger>
             <TabsTrigger value="gantt" className="rounded-sm data-[state=active]:bg-white data-[state=active]:shadow-sm text-xs sm:text-sm" data-testid="tab-gantt"><GanttChart className="w-3 h-3 mr-1.5 hidden sm:block" /> Gantt</TabsTrigger>
             <span className="w-px h-5 bg-zinc-300 mx-1.5 self-center" />
             <span className="text-[9px] uppercase tracking-widest text-zinc-400 px-1.5 self-center">PPT</span>
@@ -65,6 +67,7 @@ export default function ReportsPage() {
         <TabsContent value="pending"><UserStagesReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="eta"><StageETAReport stages={stages} users={users} departments={departments} /></TabsContent>
         <TabsContent value="gantt"><GanttView stages={stages} departments={departments} stageMap={stageMap} /></TabsContent>
+        <TabsContent value="daysheet"><EnquiryDaySheet departments={departments} /></TabsContent>
         <TabsContent value="ppt-po-list"><PoListReport /></TabsContent>
         <TabsContent value="ppt-line-stages"><LineStageReport /></TabsContent>
         <TabsContent value="ppt-utilisation"><UtilisationTab /></TabsContent>

@@ -307,6 +307,39 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
         }
 
+    @router.get("/day-sheet")
+    async def enquiry_day_sheet(request: Request, day: Optional[str] = None, departments: Optional[str] = None):
+        # Per stage: enquiries whose current stage is due on the day, plus undone ones carried forward, plus done that day.
+        user = await get_current_user(request)
+        d = _parse_date(day) or datetime.now(timezone.utc).date()
+        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
+        query: Dict[str, Any] = scoped({"$or": [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]}, await customer_scope(db, user))
+        if _csv_list(departments):
+            query["department"] = {"$in": _csv_list(departments)}
+        enquiries = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1,
+                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1}).to_list(20000)
+        rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, d)
+        out = {s["id"]: {"stage_id": s["id"], "stage_name": s.get("name", ""), "assigned_users": [user_map.get(u, u) for u in s.get("assigned_users", [])],
+                         "due": [], "carried": [], "done": []} for s in stages_sorted}
+        for r in rows:
+            item = {k: r[k] for k in ("enquiry_id", "enquiry_number", "customer_name", "fabric_type", "style_no", "po_no", "department", "image_path")}
+            for sid, cell in r["cells"].items():
+                if cell["value"] and cell["actual"] == d.isoformat():
+                    out[sid]["done"].append({**item, "eta": cell["eta"], "days_late": cell.get("days_late", 0)})
+            sid = r["current_stage_id"]
+            if not sid:
+                continue
+            cell = r["cells"][sid]
+            eta = _parse_date(cell["eta"])
+            if eta == d:
+                out[sid]["due"].append({**item, "eta": cell["eta"], "days_overdue": 0})
+            elif eta < d:
+                out[sid]["carried"].append({**item, "eta": cell["eta"], "days_overdue": (d - eta).days})
+        for g in out.values():
+            g["carried"].sort(key=lambda x: (-x["days_overdue"], x["enquiry_number"] or 0))
+            g["due"].sort(key=lambda x: x["enquiry_number"] or 0)
+        return {"date": d.isoformat(), "stages": [g for g in out.values() if g["due"] or g["carried"] or g["done"]]}
+
     @router.get("")
     async def stage_eta_report(
         request: Request,
