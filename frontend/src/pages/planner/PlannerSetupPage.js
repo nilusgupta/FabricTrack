@@ -25,7 +25,7 @@ export default function PlannerSetupPage() {
     <div className="space-y-5" data-testid="planner-setup-page">
       <div>
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-zinc-900">PPT Setup</h1>
-        <p className="text-sm text-zinc-500 mt-1">Line stages with capacity and lead time, line stages per fabric, and factory holidays.</p>
+        <p className="text-sm text-zinc-500 mt-1">Line stages with capacity and lead time, named line stage routes, and factory holidays.</p>
       </div>
       <Tabs value={tab} onValueChange={(t) => setParams({ tab: t }, { replace: true })}>
         <TabsList className="bg-zinc-100 border border-zinc-200 rounded-sm" data-testid="planner-setup-tabs">

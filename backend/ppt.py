@@ -806,7 +806,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.delete("/templates/{tpl_id}")
     async def delete_template(tpl_id: str, request: Request):
         await require_admin(request)
-        await db.ppt_templates.delete_one({"id": tpl_id})
+        if not (await db.ppt_templates.delete_one({"id": tpl_id})).deleted_count:
+            raise HTTPException(status_code=404, detail="Template not found")
         return {"ok": True}
 
     # ---------- utilisation ----------
@@ -1027,8 +1028,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         f = (fabric or "").strip().lower()
         tpls = await db.ppt_templates.find({}, {"_id": 0}).to_list(500)
         active = {m["id"] for m in await _machines(active_only=True)}
-        t = next((t for t in tpls if (t.get("fabric_type") or "").strip().lower() == f and f), None) \
-            or next((t for t in tpls if t.get("fabric_type") and t["fabric_type"].strip().lower() in f), None)
+        tags = lambda t: [x.strip().lower() for x in (t.get("fabric_types") or [t.get("fabric_type") or ""]) if x and x.strip()]
+        t = next((t for t in tpls if f and f in tags(t)), None) or next((t for t in tpls if any(x in f for x in tags(t))), None)
         route = [mid for mid in (t["route"] if t else []) if mid in active]
         return (route, t["name"]) if route else (await default_route(), "")
     router.route_for_fabric = route_for_fabric

@@ -3,6 +3,7 @@ import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { toast } from 'sonner';
 import { RoutePicker } from './RoutePicker';
+import { fmtDay } from './plannerUtils';
 
 export const ChangeRoute = ({ job, onSaved }) => {
   const [routes, setRoutes] = useState([]);
@@ -14,7 +15,7 @@ export const ChangeRoute = ({ job, onSaved }) => {
   const save = async () => {
     if (!window.confirm(`Switch ${job.job_no} to route "${pick.name}"? Done and running stages stay; the rest are replaced and re-planned from today.`)) return;
     setBusy(true);
-    try { const { data } = await api.put(`/ppt/jobs/${job.id}/route`, { template_id: pick.id }); toast.success(`Route changed to ${pick.name} – finishes ${data.projected_end}`); setPick(null); onSaved(); }
+    try { const { data } = await api.put(`/ppt/jobs/${job.id}/route`, { template_id: pick.id }); toast.success(`Route changed to ${pick.name} – finishes ${fmtDay(data.projected_end)}`); setPick(null); onSaved(); }
     catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
     finally { setBusy(false); }
   };

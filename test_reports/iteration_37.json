@@ -1,0 +1,36 @@
+{
+  "summary": "Tested named line stage routes end to end. Backend: 13/13 pytest pass. Covered: template CRUD with fabric_types (stored sorted and trimmed), two routes with the same fabric, names unique ignoring case on POST and PUT, empty name or bad machine gives 400, empty route gives 422, non-admin gets 403, PUT on unknown id gives 404. Editing a route does NOT change existing jobs. PUT /ppt/jobs/{id}/route keeps the done stage, replaces the rest, re-plans from today, sets template_id/route_name and adds a 'Route' change-log entry; unknown route gives 404 and a completed job gives 400. PO okay with an unknown route_id gives 404 and nothing is claimed; PO okay with a chosen route_id creates the job on that route. Frontend (admin, desktop): the setup tab list, search, Add (fabric checkboxes + RouteBuilder), duplicate-name error toast, Copy ('<name> (copy)' keeps fabrics and stages), Edit/rename and Delete all work. In the PO okay dialog the route select is required (browser validation stops submit), routes for the chosen quality are grouped under 'For <fabric>' and the grouping updates when quality changes; the job was created on the chosen route. In the New line job dialog the route is not auto-selected from the fabric, picking a route fills the stages, and the created job has template_id/route_name. In the job detail panel, Route: <name>, Change route and Apply (with confirm) work, the stages update and Change history shows Route old -> new. All TEST data cleaned up; the 2 existing routes are untouched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/pp/po-okay/{id} (route_id empty)", "issue": "Fallback route_for_fabric only matches the old single fabric_type field, not fabric_types. A route tagged with several fabrics (fabric_type='') is never picked by the fallback; it falls back to default_route. The UI always sends route_id when routes exist, so only API callers are affected."},
+      {"endpoint": "DELETE /api/ppt/templates/{id}", "issue": "Returns 200 {ok:true} even for an unknown id (no 404)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "PPT Setup header", "issues": ["Subtitle still says 'line stages per fabric' – wording is stale now that routes are named"]},
+      {"screen": "ChangeRoute toast", "issues": ["'finishes 2026-12-13' shows a raw ISO date; the New job toast shows 'finishes 13 Dec' – use fmtDay for consistency"]},
+      {"screen": "Job detail Route label", "issues": ["Shows the route name saved on the job; if the route is renamed later the job still shows the old name (expected as a snapshot, but could confuse)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration37_line_stage_routes.py", "/app/backend/tests/ui37_setup.py", "/app/test_reports/pytest/pytest_iter37.xml"],
+  "action_items": [
+    "Optional: make route_for_fabric match fabric_types (the list) as well as fabric_type",
+    "Optional: FabricStagesTab.remove has no try/catch or error toast; DELETE of an unknown template should return 404",
+    "Optional: ChangeRoute toast should format the date with fmtDay"
+  ],
+  "critical_code_review_comments": [
+    "JobFormDialog: if the user picks a route and then edits the stages in RouteBuilder, template_id/route_name are still sent, so the job claims the route name while its stages differ",
+    "_replace_route keeps everything up to the last started stage. A planned stage between two started stages is also kept, which is reasonable but not documented",
+    "FabricStagesTab.remove: no error handling"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration37_line_stage_routes.py", "/app/backend/tests/ui37_setup.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "None kept. TEST_ routes, enquiry, jobs and PO okay were created and then removed (PO okay reversed, jobs, enquiry and TEST_UI37 templates deleted).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with REACT_APP_BACKEND_URL exported: pytest tests/test_iteration37_line_stage_routes.py -p no:xdist -o addopts=''. ui37_setup.py creates the UI fixtures and 'clean' removes them. The existing routes '60s Camric' and 'Cotton Drill' must not be touched. Not covered: mobile layout, sales-user UI view of the setup tab (backend 403 is verified), and route change on a job with an in_progress stage."
+}
