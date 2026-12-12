@@ -13,17 +13,16 @@ const ScoreTable = ({ title, rows, labelKey, testId }) => (
     <div className="px-3 py-2 text-sm font-semibold text-zinc-800">{title}</div>
     <table className="w-full text-xs">
       <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide">
-        <tr>{['', 'On-time %', 'Done', 'On time', 'Late', 'Avg days late', 'Open overdue', 'With promise'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
+        <tr>{['', 'On-time %', 'Done', 'On time', 'Late', 'Avg days late', 'Open overdue'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
       </thead>
       <tbody>
-        {!rows.length ? <tr><td colSpan={8} className={`${TD} text-zinc-400`}>No stages done or due in this period.</td></tr> : rows.map(r => (
+        {!rows.length ? <tr><td colSpan={7} className={`${TD} text-zinc-400`}>No stages done or due in this period.</td></tr> : rows.map(r => (
           <tr key={r[labelKey]} data-testid={`${testId}-row-${r[labelKey]}`}>
             <td className={`${TD} font-medium text-zinc-800`}>{r[labelKey]}</td>
             <td className={`${TD} font-bold ${pctCls(r.on_time_pct)}`}>{r.on_time_pct == null ? '—' : `${r.on_time_pct}%`}</td>
             <td className={TD}>{r.done}</td><td className={TD}>{r.on_time}</td><td className={TD}>{r.late}</td>
             <td className={TD}>{r.avg_days_late || '—'}</td>
             <td className={`${TD} ${r.open_overdue ? 'text-rose-600 font-semibold' : ''}`}>{r.open_overdue}</td>
-            <td className={TD}>{r.promised}</td>
           </tr>
         ))}
       </tbody>
@@ -46,7 +45,7 @@ export default function OnTimeReport() {
       <div className="flex flex-wrap items-end gap-3">
         <div><div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1">From</div><Input type="date" value={from} onChange={e => e.target.value && setFrom(e.target.value)} className="h-9 w-40" data-testid="ontime-from" /></div>
         <div><div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1">To</div><Input type="date" value={to} onChange={e => e.target.value && setTo(e.target.value)} className="h-9 w-40" data-testid="ontime-to" /></div>
-        <p className="text-xs text-zinc-500 max-w-xl">Target = promised date, or the planned date from lead time when no promise was given. Done stages count by the day they were done; open stages count when their target is passed.</p>
+        <p className="text-xs text-zinc-500 max-w-xl">Target = planned date from stage lead times. Done stages count by the day they were done; open stages count when their target is passed.</p>
       </div>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : (
         <>
@@ -85,7 +84,7 @@ export default function OnTimeReport() {
                 <tr key={`${r.enquiry_id}-${r.stage_name}-${i}`}>
                   <td className={TD}><Link to={`/enquiries/${r.enquiry_id}`} className="underline font-semibold">#{r.enquiry_number}</Link></td>
                   <td className={TD}>{r.customer_name}</td><td className={TD}>{r.stage_name}</td><td className={TD}>{r.person}</td>
-                  <td className={TD}>{fmtDay(r.target)}{r.promised ? ' (promised)' : ''}</td>
+                  <td className={TD}>{fmtDay(r.target)}</td>
                   <td className={TD}>{r.open ? <span className="text-rose-600 font-semibold">Not done</span> : fmtDay(r.actual)}</td>
                   <td className={`${TD} text-rose-600 font-semibold`}>{r.days_late}</td>
                 </tr>

@@ -307,3 +307,4 @@
 - 2026-12-12: Dashboard 'stages need a promised date' card (GET /api/reports/stage-eta/promise-needed?user_id=me|all|id): current stage assigned to person with no promise, inline promise entry; admin can view everyone/any user.
 - 2026-12-12: Line stage routes = named presets (unique name, optional fabric_types, several per fabric, no default). Picked on PO okay (route_id, required in UI) and new line job; edits apply only to jobs created afterwards (propagation removed). Change an existing job's route: PUT /api/ppt/jobs/{id}/route (keeps done/running, re-plans rest from today, logged).
 - 2026-12-12: Line stage routes grouped by fabric with 'Add route for <fabric>' (pre-tags fabric, name prefix); copy within a group keeps that fabric.
+- 2026-12-12: Promised stage dates REMOVED everywhere (endpoint, Day sheet/enquiry boxes, dashboard reminder, On-time promise column); saved promises deleted on startup (idempotent). Targets = lead-time planned dates.

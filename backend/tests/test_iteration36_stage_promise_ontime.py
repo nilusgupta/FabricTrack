@@ -2,6 +2,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 import pytest
+pytestmark = pytest.mark.skip(reason="Promised stage dates retired")
 import requests
 from pymongo import MongoClient
 from dotenv import load_dotenv

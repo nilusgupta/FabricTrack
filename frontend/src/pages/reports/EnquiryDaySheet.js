@@ -6,7 +6,6 @@ import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 import { fmtDay } from '../planner/plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
-import { PromiseDate } from '../enquiries/PromiseDate';
 
 const shift = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
 const GROUPS = [['carried', 'Carried forward', 'text-rose-600'], ['due', 'Due this day', 'text-amber-700'], ['done', 'Done this day', 'text-emerald-700']];
@@ -20,7 +19,6 @@ const Item = ({ it, kind, reload }) => (
     <span className={`shrink-0 tabular-nums ${kind === 'carried' ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>
       {kind === 'carried' ? `due ${fmtDay(it.eta)} · ${it.days_overdue}d late` : kind === 'done' ? (it.days_late ? `${it.days_late}d late` : 'on time') : it.department}
     </span>
-    {kind !== 'done' && <span className="shrink-0 print:hidden"><PromiseDate compact enquiryId={it.enquiry_id} stageId={it.stage_id} promise={it.promise} planned={it.planned_eta} onSaved={reload} /></span>}
   </li>
 );
 
@@ -83,7 +81,7 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
           );
         })}
       </div>
-      <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done. Enter a promised date for your stage (blank = planned from lead time); once saved only admin can change it.</p>
+      <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done.</p>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !shown.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
         <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} reload={reload} />)}</div>
       )}

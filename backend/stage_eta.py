@@ -89,7 +89,6 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             if base is None:
                 continue
             sv = enq.get("stage_values", {}) or {}
-            promises = enq.get("stage_promises", {}) or {}
             cells = {}
             cum = 0
             current_stage_id = ""
@@ -104,8 +103,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 lead = int(sdef.get("lead_time_days") or 0)
                 cum += lead
                 planned = base + timedelta(days=cum)
-                pr = promises.get(sid) or {}
-                eta = _parse_date(pr.get("date")) or planned
+                eta = planned
                 projected = eta
                 assigned_all.update(assigned)
                 raw = sv.get(sid)
@@ -114,7 +112,6 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 cell = {
                     "eta": eta.isoformat(),
                     "planned_eta": planned.isoformat(),
-                    "promise": {"date": pr["date"], "by_name": pr.get("by_name", ""), "at": pr.get("at", "")} if pr.get("date") else None,
                     "done_by": user_map.get(raw.get("updated_by", ""), "") if isinstance(raw, dict) and val["value"] else "",
                     "assigned_ids": list(assigned),
                     "lead_time_days": lead,
@@ -278,7 +275,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             query,
             {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1,
              "style_no": 1, "po_no": 1, "department": 1, "status": 1, "image_path": 1,
-             "created_at": 1, "stage_values": 1, "stage_promises": 1},
+             "created_at": 1, "stage_values": 1 },
         ).sort("created_at", -1).to_list(20000)
         today = datetime.now(timezone.utc).date()
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
@@ -315,32 +312,9 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
         }
 
-    @router.get("/promise-needed")
-    async def promise_needed(request: Request, user_id: Optional[str] = None):
-        # Open enquiries whose current stage is assigned to the person and has no promised date yet.
-        user = await get_current_user(request)
-        uid = user_id if (user_id and user.get("role") == "admin") else str(user["_id"])
-        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
-        query = scoped({"$or": [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]}, await customer_scope(db, user))
-        enquiries = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1,
-                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1,
-                                                    "stage_values": 1, "stage_promises": 1}).to_list(20000)
-        names = {s["id"]: s.get("name", "") for s in stages_sorted}
-        out = []
-        for r in _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, datetime.now(timezone.utc).date()):
-            sid = r["current_stage_id"]
-            c = r["cells"].get(sid) if sid else None
-            if not c or c["promise"] or (uid != "all" and uid not in c["assigned_ids"]):
-                continue
-            out.append({k: r[k] for k in ("enquiry_id", "enquiry_number", "customer_name", "fabric_type", "style_no", "department", "image_path")}
-                       | {"stage_id": sid, "stage_name": names.get(sid, ""), "planned_eta": c["planned_eta"],
-                          "assigned_users": c["assigned_users"], "overdue": c["planned_eta"] < datetime.now(timezone.utc).date().isoformat()})
-        out.sort(key=lambda x: (x["planned_eta"], x["enquiry_number"] or 0))
-        return {"user_id": uid, "items": out}
-
     @router.get("/on-time")
     async def on_time_report(request: Request, date_from: Optional[str] = None, date_to: Optional[str] = None):
-        # Stage target (promised date, else planned from lead time) vs actual done date – by person, by stage, weekly.
+        # Stage target (planned from lead time) vs actual done date – by person, by stage, weekly.
         user = await get_current_user(request)
         today = datetime.now(timezone.utc).date()
         d1 = _parse_date(date_to) or today
@@ -348,10 +322,10 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
         enquiries = await db.enquiries.find(scoped({}, await customer_scope(db, user)), {
             "_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "department": 1, "status": 1,
-            "created_at": 1, "stage_values": 1, "stage_promises": 1}).to_list(20000)
+            "created_at": 1, "stage_values": 1 }).to_list(20000)
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
         names = {s["id"]: s.get("name", "") for s in stages_sorted}
-        blank = lambda: {"on_time": 0, "late": 0, "late_days": 0, "open_overdue": 0, "promised": 0}
+        blank = lambda: {"on_time": 0, "late": 0, "late_days": 0, "open_overdue": 0}
         by_person, by_stage, weeks, late_list = {}, {}, {}, []
         for r in rows:
             for sid, c in r["cells"].items():
@@ -366,17 +340,16 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                     for tgt in [by_stage.setdefault(sid, blank())] + [by_person.setdefault(p, blank()) for p in people]:
                         tgt[key] += 1
                         tgt["late_days"] += late
-                        tgt["promised"] += 1 if c["promise"] else 0
                     if late:
                         late_list.append({"enquiry_id": r["enquiry_id"], "enquiry_number": r["enquiry_number"], "customer_name": r["customer_name"],
                                           "stage_name": names.get(sid, ""), "person": ", ".join(people), "target": c["eta"], "actual": c["actual"],
-                                          "days_late": late, "promised": bool(c["promise"]), "open": False})
+                                          "days_late": late, "open": False})
                 elif not c["value"] and r["status"] != "closed" and eta < today and d0 <= eta <= d1:
                     for tgt in [by_stage.setdefault(sid, blank())] + [by_person.setdefault(p, blank()) for p in (c["assigned_users"] or ["Unassigned"])]:
                         tgt["open_overdue"] += 1
                     late_list.append({"enquiry_id": r["enquiry_id"], "enquiry_number": r["enquiry_number"], "customer_name": r["customer_name"],
                                       "stage_name": names.get(sid, ""), "person": ", ".join(c["assigned_users"] or ["Unassigned"]), "target": c["eta"],
-                                      "actual": "", "days_late": (today - eta).days, "promised": bool(c["promise"]), "open": True})
+                                      "actual": "", "days_late": (today - eta).days, "open": True})
 
         def fin(d, label_key, label):
             done = d["on_time"] + d["late"]
@@ -398,8 +371,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         if _csv_list(departments):
             query["department"] = {"$in": _csv_list(departments)}
         enquiries = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1,
-                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1,
-                                                    "stage_promises": 1}).to_list(20000)
+                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1}).to_list(20000)
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, d)
         out = {s["id"]: {"stage_id": s["id"], "stage_name": s.get("name", ""), "assigned_users": [user_map.get(u, u) for u in s.get("assigned_users", [])],
                          "due": [], "carried": [], "done": []} for s in stages_sorted}
@@ -413,7 +385,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 continue
             cell = r["cells"][sid]
             eta = _parse_date(cell["eta"])
-            extra = {"stage_id": sid, "eta": cell["eta"], "planned_eta": cell["planned_eta"], "promise": cell["promise"]}
+            extra = {"stage_id": sid, "eta": cell["eta"], "planned_eta": cell["planned_eta"]}
             if eta == d:
                 out[sid]["due"].append({**item, **extra, "days_overdue": 0})
             elif eta < d:

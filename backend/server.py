@@ -805,45 +805,6 @@ async def _ensure_enquiry_access(request: Request, enquiry_id: str):
             check_customer(names, e.get("customer_name"))
     return user
 
-class StagePromiseIn(BaseModel):
-    stage_id: str
-    date: str
-
-@api_router.put("/enquiries/{enquiry_id}/stage-promise")
-async def set_stage_promise(enquiry_id: str, req: StagePromiseIn, request: Request):
-    """Promised completion date for one stage; once saved only admin can change it."""
-    user = await _ensure_enquiry_access(request, enquiry_id)
-    try:
-        d = datetime.strptime(req.date[:10], "%Y-%m-%d").date().isoformat() if req.date else ""
-    except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid date")
-    enq = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "stage_promises": 1, "stage_values": 1})
-    if not enq:
-        raise HTTPException(status_code=404, detail="Enquiry not found")
-    if not await db.stages.find_one({"id": req.stage_id}, {"_id": 1}):
-        raise HTTPException(status_code=404, detail="Stage not found")
-    full = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "department": 1})
-    dept = await db.departments.find_one({"name": (full or {}).get("department", "")}, {"_id": 0, "stage_hierarchy": 1}) or {}
-    if dept.get("stage_hierarchy") and req.stage_id not in {h["stage_id"] for h in dept["stage_hierarchy"]}:
-        raise HTTPException(status_code=400, detail="This stage is not part of the enquiry's department")
-    old = (enq.get("stage_promises") or {}).get(req.stage_id) or {}
-    if old.get("date") and user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Promised date already saved – only admin can change it")
-    if not d and not old.get("date"):
-        return {"ok": True}
-    now = datetime.now(timezone.utc).isoformat()
-    if d:
-        await db.enquiries.update_one({"id": enquiry_id}, {"$set": {f"stage_promises.{req.stage_id}": {
-            "date": d, "by": str(user["_id"]), "by_name": user.get("name", ""), "at": now,
-            "history": (old.get("history") or []) + ([{"date": old["date"], "by_name": old.get("by_name", ""), "at": old.get("at", "")}] if old.get("date") else [])}}})
-    else:
-        await db.enquiries.update_one({"id": enquiry_id}, {"$unset": {f"stage_promises.{req.stage_id}": ""}})
-    await db.enquiry_history.insert_one({
-        "id": str(uuid_mod.uuid4()), "enquiry_id": enquiry_id, "stage_id": req.stage_id, "type": "promise",
-        "old_value": old.get("date", ""), "new_value": d, "changed_by": user["_id"], "changed_by_name": user.get("name", ""),
-        "changed_at": now, "notes": "Promised date set" if not old.get("date") else "Promised date changed by admin"})
-    return {"ok": True, "date": d}
-
 @api_router.get("/enquiries")
 async def get_enquiries(request: Request, stage: Optional[str] = None, department: Optional[str] = None, assigned_to: Optional[str] = None, search: Optional[str] = None, customer_name: Optional[str] = None, fabric_type: Optional[str] = None, style_no: Optional[str] = None, status: Optional[str] = None, page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
     user = await get_current_user(request)
@@ -951,10 +912,7 @@ async def get_enquiry(enquiry_id: str, request: Request):
         due_date = None
         days_diff = None
         expected_due = None
-        promise = ((enquiry.get("stage_promises") or {}).get(sid) or {}).get("date")
-        if promise:
-            expected_due = datetime.fromisoformat(promise).replace(hour=23, minute=59, tzinfo=timezone.utc)
-        elif lead_time > 0 and i > 0:
+        if lead_time > 0 and i > 0:
             prev_val = sv.get(stages[i - 1]["id"], {})
             prev_updated = prev_val.get("updated_at", "") if isinstance(prev_val, dict) else ""
             prev_value = prev_val.get("value", "") if isinstance(prev_val, dict) else str(prev_val) if prev_val else ""
@@ -980,7 +938,7 @@ async def get_enquiry(enquiry_id: str, request: Request):
         elif stage_value:
             status = "completed"
         delay_status[sid] = {"status": status, "due_date": due_date, "days_diff": days_diff, "lead_time_days": lead_time,
-                             "promise": (enquiry.get("stage_promises") or {}).get(sid), "planned_eta": planned_map.get(sid, "")}
+                             "planned_eta": planned_map.get(sid, "")}
     enquiry["delay_status"] = delay_status
     return enquiry
 
@@ -2276,6 +2234,9 @@ logger = logging.getLogger(__name__)
 # Startup
 @app.on_event("startup")
 async def startup():
+    # Promised stage dates were retired: clear any saved ones (idempotent).
+    await db.enquiries.update_many({"stage_promises": {"$exists": True}}, {"$unset": {"stage_promises": ""}})
+    await db.enquiry_history.delete_many({"type": "promise"})
     await db.users.create_index("email", unique=True)
     await db.ppt_jobs.create_index("design_id", unique=True, partialFilterExpression={"design_id": {"$type": "string", "$gt": ""}})
     await db.login_attempts.create_index("identifier")
