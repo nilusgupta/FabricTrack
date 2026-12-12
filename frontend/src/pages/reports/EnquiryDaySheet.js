@@ -6,11 +6,12 @@ import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 import { fmtDay } from '../planner/plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
+import { PromiseDate } from '../enquiries/PromiseDate';
 
 const shift = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
 const GROUPS = [['carried', 'Carried forward', 'text-rose-600'], ['due', 'Due this day', 'text-amber-700'], ['done', 'Done this day', 'text-emerald-700']];
 
-const Item = ({ it, kind }) => (
+const Item = ({ it, kind, reload }) => (
   <li className="flex items-center gap-2 py-1.5 border-t border-zinc-100 first:border-0 text-xs">
     {it.image_path ? <EnquiryThumbnail imagePath={it.image_path} /> : <span className="w-8" />}
     <Link to={`/enquiries/${it.enquiry_id}?returnTo=${encodeURIComponent("/reports?tab=daysheet")}`} className="min-w-0 flex-1 truncate hover:underline" data-testid={`eds-item-${kind}-${it.enquiry_id}`}>
@@ -19,10 +20,11 @@ const Item = ({ it, kind }) => (
     <span className={`shrink-0 tabular-nums ${kind === 'carried' ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>
       {kind === 'carried' ? `due ${fmtDay(it.eta)} · ${it.days_overdue}d late` : kind === 'done' ? (it.days_late ? `${it.days_late}d late` : 'on time') : it.department}
     </span>
+    {kind !== 'done' && <span className="shrink-0 print:hidden"><PromiseDate compact enquiryId={it.enquiry_id} stageId={it.stage_id} promise={it.promise} planned={it.planned_eta} onSaved={reload} /></span>}
   </li>
 );
 
-const StageCard = ({ g }) => (
+const StageCard = ({ g, reload }) => (
   <div className="border border-zinc-200 rounded-sm bg-white p-3 break-inside-avoid" data-testid={`eds-stage-${g.stage_id}`}>
     <div className="flex items-baseline justify-between gap-2">
       <h4 className="font-semibold text-sm text-zinc-900">{g.stage_name}</h4>
@@ -32,7 +34,7 @@ const StageCard = ({ g }) => (
     {GROUPS.map(([k, l, cls]) => g[k].length > 0 && (
       <div key={k} className="mt-2" data-testid={`eds-${k}-${g.stage_id}`}>
         <div className={`text-[10px] font-semibold uppercase tracking-wide ${cls}`}>{l} ({g[k].length})</div>
-        <ul>{g[k].map(it => <Item key={`${k}-${it.enquiry_id}`} it={it} kind={k} />)}</ul>
+        <ul>{g[k].map(it => <Item key={`${k}-${it.enquiry_id}`} it={it} kind={k} reload={reload} />)}</ul>
       </div>
     ))}
   </div>
@@ -45,10 +47,11 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
   const [picked, setPicked] = useState(() => { try { return JSON.parse(localStorage.getItem('eds-stages') || '[]'); } catch { return []; } });
   useEffect(() => { localStorage.setItem('eds-stages', JSON.stringify(picked)); }, [picked]);
   const toggle = (id) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
+  const [tick, setTick] = useState(0);
+  const reload = () => setTick(t => t + 1);
   useEffect(() => {
-    setData(null);
     api.get('/reports/stage-eta/day-sheet', { params: { day, departments: dept || undefined } }).then(r => setData(r.data)).catch(() => setData({ stages: [] }));
-  }, [day, dept]);
+  }, [day, dept, tick]);
   const shown = (data?.stages || []).filter(g => !picked.length || picked.includes(g.stage_id));
   const tot = (k) => shown.reduce((n, g) => n + g[k].length, 0);
 
@@ -80,9 +83,9 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
           );
         })}
       </div>
-      <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done.</p>
+      <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done. Enter a promised date for your stage (blank = planned from lead time); once saved only admin can change it.</p>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !shown.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
-        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} />)}</div>
+        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} reload={reload} />)}</div>
       )}
     </div>
   );

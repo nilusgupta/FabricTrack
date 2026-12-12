@@ -89,6 +89,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             if base is None:
                 continue
             sv = enq.get("stage_values", {}) or {}
+            promises = enq.get("stage_promises", {}) or {}
             cells = {}
             cum = 0
             current_stage_id = ""
@@ -102,13 +103,20 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 sdef = stage_by_id.get(sid, {})
                 lead = int(sdef.get("lead_time_days") or 0)
                 cum += lead
-                eta = base + timedelta(days=cum)
+                planned = base + timedelta(days=cum)
+                pr = promises.get(sid) or {}
+                eta = _parse_date(pr.get("date")) or planned
                 projected = eta
                 assigned_all.update(assigned)
-                val = _stage_value(sv.get(sid))
+                raw = sv.get(sid)
+                val = _stage_value(raw)
                 actual = _parse_date(val["updated_at"]) if val["value"] else None
                 cell = {
                     "eta": eta.isoformat(),
+                    "planned_eta": planned.isoformat(),
+                    "promise": {"date": pr["date"], "by_name": pr.get("by_name", ""), "at": pr.get("at", "")} if pr.get("date") else None,
+                    "done_by": user_map.get(raw.get("updated_by", ""), "") if isinstance(raw, dict) and val["value"] else "",
+                    "assigned_ids": list(assigned),
                     "lead_time_days": lead,
                     "cum_days": cum,
                     "actual": actual.isoformat() if actual else "",
@@ -270,7 +278,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             query,
             {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1,
              "style_no": 1, "po_no": 1, "department": 1, "status": 1, "image_path": 1,
-             "created_at": 1, "stage_values": 1},
+             "created_at": 1, "stage_values": 1, "stage_promises": 1},
         ).sort("created_at", -1).to_list(20000)
         today = datetime.now(timezone.utc).date()
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
@@ -307,6 +315,56 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
         }
 
+    @router.get("/on-time")
+    async def on_time_report(request: Request, date_from: Optional[str] = None, date_to: Optional[str] = None):
+        # Stage target (promised date, else planned from lead time) vs actual done date – by person, by stage, weekly.
+        user = await get_current_user(request)
+        today = datetime.now(timezone.utc).date()
+        d1 = _parse_date(date_to) or today
+        d0 = _parse_date(date_from) or (d1 - timedelta(days=55))
+        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
+        enquiries = await db.enquiries.find(scoped({}, await customer_scope(db, user)), {
+            "_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "department": 1, "status": 1,
+            "created_at": 1, "stage_values": 1, "stage_promises": 1}).to_list(20000)
+        rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, today)
+        names = {s["id"]: s.get("name", "") for s in stages_sorted}
+        blank = lambda: {"on_time": 0, "late": 0, "late_days": 0, "open_overdue": 0, "promised": 0}
+        by_person, by_stage, weeks, late_list = {}, {}, {}, []
+        for r in rows:
+            for sid, c in r["cells"].items():
+                eta, actual = _parse_date(c["eta"]), _parse_date(c["actual"])
+                if c["value"] and actual and d0 <= actual <= d1:
+                    late = max((actual - eta).days, 0)
+                    people = [c["done_by"]] if c["done_by"] else (c["assigned_users"] or ["Unassigned"])
+                    key, wk = ("late" if late else "on_time"), (actual - timedelta(days=actual.weekday())).isoformat()
+                    w = weeks.setdefault(wk, blank())
+                    w[key] += 1
+                    w["late_days"] += late
+                    for tgt in [by_stage.setdefault(sid, blank())] + [by_person.setdefault(p, blank()) for p in people]:
+                        tgt[key] += 1
+                        tgt["late_days"] += late
+                        tgt["promised"] += 1 if c["promise"] else 0
+                    if late:
+                        late_list.append({"enquiry_id": r["enquiry_id"], "enquiry_number": r["enquiry_number"], "customer_name": r["customer_name"],
+                                          "stage_name": names.get(sid, ""), "person": ", ".join(people), "target": c["eta"], "actual": c["actual"],
+                                          "days_late": late, "promised": bool(c["promise"]), "open": False})
+                elif not c["value"] and r["status"] != "closed" and eta < today and d0 <= eta <= d1:
+                    for tgt in [by_stage.setdefault(sid, blank())] + [by_person.setdefault(p, blank()) for p in (c["assigned_users"] or ["Unassigned"])]:
+                        tgt["open_overdue"] += 1
+                    late_list.append({"enquiry_id": r["enquiry_id"], "enquiry_number": r["enquiry_number"], "customer_name": r["customer_name"],
+                                      "stage_name": names.get(sid, ""), "person": ", ".join(c["assigned_users"] or ["Unassigned"]), "target": c["eta"],
+                                      "actual": "", "days_late": (today - eta).days, "promised": bool(c["promise"]), "open": True})
+
+        def fin(d, label_key, label):
+            done = d["on_time"] + d["late"]
+            return {label_key: label, **d, "done": done, "on_time_pct": round(100 * d["on_time"] / done) if done else None,
+                    "avg_days_late": round(d["late_days"] / d["late"], 1) if d["late"] else 0}
+        return {"date_from": d0.isoformat(), "date_to": d1.isoformat(),
+                "by_person": sorted((fin(v, "person", k) for k, v in by_person.items()), key=lambda x: (x["on_time_pct"] is None, x["on_time_pct"] or 0)),
+                "by_stage": [fin(by_stage[s["id"]], "stage_name", s.get("name", "")) | {"stage_id": s["id"]} for s in stages_sorted if s["id"] in by_stage],
+                "weekly": [fin(weeks[k], "week", k) for k in sorted(weeks)],
+                "late": sorted(late_list, key=lambda x: -x["days_late"])[:300]}
+
     @router.get("/day-sheet")
     async def enquiry_day_sheet(request: Request, day: Optional[str] = None, departments: Optional[str] = None):
         # Per stage: enquiries whose current stage is due on the day, plus undone ones carried forward, plus done that day.
@@ -317,7 +375,8 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         if _csv_list(departments):
             query["department"] = {"$in": _csv_list(departments)}
         enquiries = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1,
-                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1}).to_list(20000)
+                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1,
+                                                    "stage_promises": 1}).to_list(20000)
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, d)
         out = {s["id"]: {"stage_id": s["id"], "stage_name": s.get("name", ""), "assigned_users": [user_map.get(u, u) for u in s.get("assigned_users", [])],
                          "due": [], "carried": [], "done": []} for s in stages_sorted}
@@ -331,10 +390,11 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                 continue
             cell = r["cells"][sid]
             eta = _parse_date(cell["eta"])
+            extra = {"stage_id": sid, "eta": cell["eta"], "planned_eta": cell["planned_eta"], "promise": cell["promise"]}
             if eta == d:
-                out[sid]["due"].append({**item, "eta": cell["eta"], "days_overdue": 0})
+                out[sid]["due"].append({**item, **extra, "days_overdue": 0})
             elif eta < d:
-                out[sid]["carried"].append({**item, "eta": cell["eta"], "days_overdue": (d - eta).days})
+                out[sid]["carried"].append({**item, **extra, "days_overdue": (d - eta).days})
         for g in out.values():
             g["carried"].sort(key=lambda x: (-x["days_overdue"], x["enquiry_number"] or 0))
             g["due"].sort(key=lambda x: x["enquiry_number"] or 0)

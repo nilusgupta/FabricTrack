@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { PromiseDate } from './enquiries/PromiseDate';
 import api from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
@@ -555,6 +556,10 @@ export default function EnquiryDetailPage() {
                     )}
                     <span className="text-zinc-400 text-[10px] ml-auto">{s.input_type}{s.lead_time_days ? ` · ${s.lead_time_days}d lead` : ''}</span>
                   </div>
+                  {!enquiry.stage_values?.[s.id]?.value && enquiry.status !== 'closed' && (
+                    <div className="mb-2"><PromiseDate enquiryId={enquiry.id} stageId={s.id} promise={ds?.promise} planned={ds?.due_date?.slice(0, 10)} onSaved={fetchData} /></div>
+                  )}
+                  {enquiry.stage_values?.[s.id]?.value && ds?.promise?.date && <div className="text-[11px] text-zinc-500 mb-1">Promised {ds.promise.date} by {ds.promise.by_name}</div>}
                   {/* Delay indicator */}
                   {isDelayed && (
                     <div className="text-xs font-semibold text-red-600 mb-2 px-2 py-1 bg-red-50 rounded-sm inline-flex items-center gap-1" data-testid={`delay-indicator-${s.id}`}>
