@@ -8,6 +8,7 @@ import { BadgeCheck, Undo2 } from 'lucide-react';
 import { n0 } from './ui';
 import { toast } from 'sonner';
 import { PoSiblingPicker } from './PoSiblingPicker';
+import { RoutePicker } from '../RoutePicker';
 
 const SEL = 'w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white';
 
@@ -61,6 +62,8 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
   const [rows, setRows] = useState([{ ...ROW }]);
   const [busy, setBusy] = useState(false);
   const [siblings, setSiblings] = useState([]);
+  const [routes, setRoutes] = useState([]);
+  const [routeId, setRouteId] = useState('');
   const [picked, setPicked] = useState([]);
   useEffect(() => {
     if (!open) return;
@@ -69,6 +72,8 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
     setF({ po_no: enquiry.po_no || '', width: '', quality: enquiry.fabric_type || '', gsm: '', delivery_date: (enquiry.po_del_date || '').slice(0, 10) });
     setRows([{ ...ROW, enquiry_id: enquiry.id, design_no: designNoOf(enquiry, stages) }]);
     api.get('/fabric-types').then(r => setFabrics(r.data));
+    setRouteId('');
+    api.get('/ppt/templates').then(r => setRoutes(r.data)).catch(() => setRoutes([]));
   }, [open, enquiry, stages]);
   if (enquiry.status === 'closed' || enquiry.po_okay) return null;
   const chosen = [enquiry, ...siblings.filter(x => picked.includes(x.id))];
@@ -89,7 +94,7 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
     setBusy(true);
     try {
       const r = await api.post(`/pp/po-okay/${enquiry.id}`, {
-        ...f, width: Number(f.width), gsm: Number(f.gsm || 0),
+        ...f, width: Number(f.width), gsm: Number(f.gsm || 0), route_id: routeId,
         designs: rows.map(r => ({ enquiry_id: r.enquiry_id || enquiry.id, design_no: r.design_no, colourway: r.colourway, order_qty: Number(r.order_qty) })),
       });
       const [title, description] = doneMessage(r.data);
@@ -121,8 +126,14 @@ export const PoOkayButton = ({ enquiry, stages = [], onDone }) => {
               <div><Label>Width (inches) *</Label><Input required type="number" min="1" step="any" value={f.width || ''} onChange={set('width')} data-testid="po-width-input" /></div>
               <div><Label>GSM</Label><Input type="number" min="0" step="any" value={f.gsm || ''} onChange={set('gsm')} data-testid="po-gsm-input" /></div>
             </div>
+            {routes.length > 0 && (
+              <div>
+                <Label>Line stage route *</Label>
+                <RoutePicker templates={routes} fabric={f.quality} value={routeId} onChange={t => setRouteId(t?.id || '')} required testId="po-route-select" />
+              </div>
+            )}
             <div><Label>Delivery date *</Label><Input required type="date" value={f.delivery_date || ''} onChange={set('delivery_date')} data-testid="po-delivery-input" /></div>
-            <p className="text-[11px] text-zinc-500">Each design gets its own line job on the line stages set for this fabric type and is planned backwards from the delivery date. If it can't fit, it starts today and is marked late.</p>
+            <p className="text-[11px] text-zinc-500">Each design gets its own line job on the chosen line stage route and is planned backwards from the delivery date. If it can't fit, it starts today and is marked late.</p>
             <Button type="submit" disabled={busy} className="w-full rounded-sm" data-testid="po-okay-submit">{busy ? 'Saving…' : chosen.length > 1 ? `PO okay & close ${chosen.length} enquiries` : 'PO okay & close enquiry'}</Button>
           </form>
         </DialogContent>

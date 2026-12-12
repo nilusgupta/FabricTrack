@@ -7,6 +7,7 @@ import { Label } from '../../components/ui/label';
 import { RouteBuilder } from './RouteBuilder';
 import { fmtDay, todayISO } from './plannerUtils';
 import { toast } from 'sonner';
+import { RoutePicker } from './RoutePicker';
 
 const blank = (machines) => ({
   design_no: '', customer_name: '', fabric_type: '', colourways: '', lot_no: '', metres: '', start_date: todayISO(), due_date: '',
@@ -80,44 +81,18 @@ const DesignPick = ({ onPick }) => {
   );
 };
 
-const matchTemplate = (templates, fabric) => {
-  const f = (fabric || '').trim().toLowerCase();
-  if (!f) return null;
-  return templates.find(t => (t.fabric_type || '').trim().toLowerCase() === f)
-    || templates.find(t => t.fabric_type && f.includes(t.fabric_type.trim().toLowerCase())) || null;
-};
-
-const TemplatePicker = ({ templates, value, onPick }) => (
-  <select value={value} onChange={e => onPick(templates.find(t => t.id === e.target.value) || null)} data-testid="job-template-select"
-    className="w-full h-9 border border-zinc-200 rounded-sm text-sm px-2 bg-white">
-    <option value="">Default route (one machine per process)</option>
-    {templates.map(t => <option key={t.id} value={t.id}>{t.name}{t.fabric_type ? ` — ${t.fabric_type}` : ''}{t.quality ? ` · ${t.quality}` : ''}</option>)}
-  </select>
-);
-
 export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved }) => {
   const [form, setForm] = useState(blank(machines));
   const [templates, setTemplates] = useState([]);
   useEffect(() => { if (open) api.get('/ppt/templates').then(r => setTemplates(r.data)); }, [open]);
-  const [tplId, setTplId] = useState('');
-  const [auto, setAuto] = useState(true);
+  const [tpl, setTpl] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { setForm({ ...blank(machines), ...(prefill || {}) }); setTplId(''); setAuto(true); } }, [open, machines, prefill]);
-  const applyTemplate = (t, isAuto = false) => {
-    setAuto(isAuto);
-    setTplId(t ? t.id : '');
+  useEffect(() => { if (open) { setForm({ ...blank(machines), ...(prefill || {}) }); setTpl(null); } }, [open, machines, prefill]);
+  const applyTemplate = (t) => {
+    setTpl(t);
     const ids = new Set(machines.map(m => m.id));
     setForm(f => ({ ...f, route: t ? t.route.filter(id => ids.has(id)) : defaultRoute(machines) }));
   };
-  // Auto-match a saved route to the fabric until the user picks one manually.
-  useEffect(() => {
-    if (!open || !auto) return;
-    const t = matchTemplate(templates, form.fabric_type);
-    if ((t?.id || '') === tplId) return;
-    applyTemplate(t, true);
-    if (t) toast.message(`Using fabric line stages "${t.name}" for ${form.fabric_type}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form.fabric_type, open, templates]);
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
 
   const pickEnquiry = (e) => setForm(f => ({ ...f, enquiry_id: e.id, customer_name: e.customer_name || f.customer_name, fabric_type: e.fabric_type || f.fabric_type, design_no: f.design_no || e.style_no || '' }));
@@ -127,7 +102,7 @@ export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved
     if (!form.route.length) return;
     setBusy(true);
     try {
-      const res = await api.post('/ppt/jobs', { ...form, design_label: undefined, metres: Number(form.metres) });
+      const res = await api.post('/ppt/jobs', { ...form, design_label: undefined, metres: Number(form.metres), template_id: tpl?.id || '', route_name: tpl?.name || '' });
       toast.success(`${res.data.job_no} planned — finishes ${fmtDay(res.data.projected_end)}`);
       onSaved(res.data); onClose();
     } catch (err) { toast.error(err.response?.data?.detail?.[0]?.msg || err.response?.data?.detail || 'Failed to create'); }
@@ -176,8 +151,7 @@ export const JobFormDialog = ({ open, machines, prefill = null, onClose, onSaved
           </div>
           <div className="space-y-2">
             <Label className="text-xs uppercase tracking-wide text-zinc-500">Route (stages)</Label>
-            {templates.length > 0 && <TemplatePicker templates={templates} value={tplId} onPick={(t) => applyTemplate(t, false)} />}
-            {auto && tplId && <p className="text-[11px] text-emerald-700" data-testid="job-template-auto-hint">Auto-selected from fabric — pick another to override.</p>}
+            {templates.length > 0 && <RoutePicker templates={templates} fabric={form.fabric_type} value={tpl?.id || ''} onChange={applyTemplate} emptyLabel="Default route (one machine per process)" testId="job-template-select" />}
             <RouteBuilder machines={machines} route={form.route} onChange={route => setForm(f => ({ ...f, route }))} />
             <p className="text-[11px] text-zinc-500">Each stage is booked on its free capacity, starting after the previous stage's lead time.</p>
           </div>

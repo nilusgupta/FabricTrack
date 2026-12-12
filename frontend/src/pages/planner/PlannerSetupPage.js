@@ -7,7 +7,7 @@ import MachinesTab from './MachinesTab';
 import HolidaysTab from './HolidaysTab';
 import FabricStagesTab from './FabricStagesTab';
 
-const TABS = [['machines', 'Line stages'], ['fabric-stages', 'Fabric line stages'], ['holidays', 'Holidays']];
+const TABS = [['machines', 'Line stages'], ['fabric-stages', 'Line stage routes'], ['holidays', 'Holidays']];
 
 export default function PlannerSetupPage() {
   const { user } = useAuth();

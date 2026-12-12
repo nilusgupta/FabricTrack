@@ -105,6 +105,7 @@ class PoOkayIn(BaseModel):
     gsm: float = Field(default=0, ge=0)
     order_qty: float = Field(default=0, ge=0)
     delivery_date: str = Field(min_length=10)
+    route_id: str = ""
 
 
 class BulkDesigns(BaseModel):
@@ -513,6 +514,10 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 raise HTTPException(status_code=400, detail=f"Enquiry #{no} is already closed" if len(eids) > 1 else "Enquiry is already closed")
             if not _same(e.get("customer_name"), main.get("customer_name")) or not _same(e.get("fabric_type"), main.get("fabric_type")):
                 raise HTTPException(status_code=400, detail=f"Enquiry #{no} has a different customer or fabric type – one PO needs the same customer and fabric type")
+        if body.route_id:
+            route, route_name, route_id = await ppt_router.route_by_id(body.route_id)
+        else:
+            (route, route_name), route_id = (await ppt_router.route_for_fabric(body.quality) if ppt_router else ([], "")), ""
         now, po_no = _now(), body.po_no.strip()
         claimed = []
         for eid in eids:
@@ -532,7 +537,6 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                     "image_path": enqs[r.enquiry_id].get("image_path", ""), "design_no": r.design_no.strip(), "colourway": r.colourway.strip(),
                     "order_meters": r.order_qty} for r in rows]
         await db.pp_designs.insert_many([dict(d) for d in designs])
-        route, route_name = await ppt_router.route_for_fabric(body.quality) if ppt_router else ([], "")
         jobs = {}
         if route:
             from ppt import JobIn
@@ -540,7 +544,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 jobs[d["id"]] = await ppt_router.make_job(JobIn(
                     design_no=d["design_no"], customer_name=party, fabric_type=d["quality"], colourways=d["colourway"],
                     metres=d["order_meters"], start_date=date.today().isoformat(), due_date=delivery, priority="normal",
-                    remarks=f"PO {po_no}", enquiry_id=d["enquiry_id"], design_id=d["id"], plan_backward=True, route=route), user)
+                    remarks=f"PO {po_no}", enquiry_id=d["enquiry_id"], design_id=d["id"], plan_backward=True,
+                    template_id=route_id, route_name=route_name, route=route), user)
         others = {eid: enqs[eid].get("enquiry_number", "") for eid in eids}
         for eid in eids:
             mine = [d for d in designs if d["enquiry_id"] == eid]

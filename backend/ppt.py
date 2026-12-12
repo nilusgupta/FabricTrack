@@ -47,7 +47,13 @@ class JobIn(BaseModel):
     enquiry_id: str = ""
     design_id: str = ""
     plan_backward: bool = False
+    template_id: str = ""
+    route_name: str = ""
     route: List[str] = Field(min_length=1)
+
+
+class JobRouteIn(BaseModel):
+    template_id: str = Field(min_length=1)
 
 
 class JobUpdate(BaseModel):
@@ -91,6 +97,7 @@ class HolidayIn(BaseModel):
 class TemplateIn(BaseModel):
     name: str
     fabric_type: str = ""
+    fabric_types: List[str] = []
     quality: str = ""
     route: List[str] = Field(min_length=1)
 
@@ -627,17 +634,15 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if ids and await db.ppt_machines.count_documents({"id": {"$in": list(set(ids))}}) != len(set(ids)):
             raise HTTPException(status_code=400, detail="A selected line stage no longer exists – remove it and save again")
 
-    async def _drop_same_fabric(body: TemplateIn, keep_id=""):
-        # One set of line stages per fabric: older rows for the same fabric/name are replaced.
-        keys = {k.strip().lower() for k in (body.name, body.fabric_type) if k and k.strip()}
-        for t in await db.ppt_templates.find({"id": {"$ne": keep_id}}, {"_id": 0, "id": 1, "name": 1, "fabric_type": 1}).to_list(1000):
-            if {k.strip().lower() for k in (t.get("name"), t.get("fabric_type")) if k and k.strip()} & keys:
-                await db.ppt_templates.delete_one({"id": t["id"]})
-
-    def _clean_template(body: TemplateIn):
+    async def _clean_template(body: TemplateIn, keep_id=""):
+        # Named preset routes; several may exist for one fabric. Names must be unique.
         body.name = body.name.strip()
         if not body.name:
             raise HTTPException(status_code=400, detail="Name is required")
+        body.fabric_types = sorted({f.strip() for f in body.fabric_types + ([body.fabric_type] if body.fabric_type else []) if f.strip()})
+        body.fabric_type = body.fabric_types[0] if len(body.fabric_types) == 1 else ""
+        if await db.ppt_templates.find_one({"id": {"$ne": keep_id}, "name": {"$regex": f"^{re.escape(body.name)}$", "$options": "i"}}, {"_id": 1}):
+            raise HTTPException(status_code=400, detail=f'A route named "{body.name}" already exists')
 
     # ---------- responsibility report ----------
     @router.get("/reports/line-stages")
@@ -728,82 +733,75 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/templates")
     async def list_templates(request: Request):
         await get_current_user(request)
-        return await db.ppt_templates.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+        out = await db.ppt_templates.find({}, {"_id": 0}).sort("name", 1).to_list(500)
+        for t in out:
+            t["fabric_types"] = t.get("fabric_types") or ([t["fabric_type"]] if t.get("fabric_type") else [])
+        return out
 
-    async def _apply_route_to_jobs(body: TemplateIn) -> Dict:
-        # Push edited fabric line stages to existing line jobs of that fabric: started stages stay, the rest are replaced and re-planned forward.
-        fabric = (body.fabric_type or body.name or "").strip().lower()
-        report = {"updated": [], "already_same": [], "completed": [], "own_stages": [], "nothing_left": []}
-        if not fabric:
-            return report
+    async def _replace_route(job, route, machines) -> str:
+        # Started stages stay; the rest are replaced by the new route and re-planned forward from today.
+        ops = job["ops"]
+        if ops and all(o["status"] == "done" for o in ops):
+            raise HTTPException(status_code=400, detail="Line job is completed – route can't change")
+        keep = max((i for i, o in enumerate(ops) if o["status"] != "planned" or o.get("actual_metres", 0) > 0), default=-1) + 1
+        rest = list(route)
+        for o in ops[:keep]:
+            proc = (machines.get(o["machine_id"], {}).get("process") or "").strip().lower()
+            idx = next((i for i, mid in enumerate(rest) if mid == o["machine_id"]), None)
+            if idx is None and proc:
+                idx = next((i for i, mid in enumerate(rest) if (machines.get(mid, {}).get("process") or "").strip().lower() == proc), None)
+            if idx is not None:
+                rest = rest[idx + 1:]
+        if not rest:
+            raise HTTPException(status_code=400, detail="All stages of this route are already done or running")
+        old_ids = {o["id"] for o in ops[keep:]}
+        job["ops"] = ops[:keep] + [{"id": secrets.token_hex(6), "seq": 0, "machine_id": mid, "status": "planned", "planned": [],
+                                    "actual_metres": 0, "remarks": "", "updated_at": "", "updated_by": ""} for mid in rest]
+        for i, o in enumerate(job["ops"]):
+            o["seq"] = i
+        prev = job["ops"][keep - 1] if keep else None
+        first = max(date.today(), _d(job["start_date"]))
+        if prev and _op_end(prev):
+            end = min(_op_end(prev), date.today()) if prev["status"] == "done" else _op_end(prev)
+            first = max(first, end + _lead(machines, prev))
+        await _schedule(job, keep, first, exclude_ids=old_ids)
+        job["plan_mode"] = ""
+
+    @router.put("/jobs/{job_id}/route")
+    async def change_job_route(job_id: str, body: JobRouteIn, request: Request):
+        user = await get_current_user(request)
+        tpl = await db.ppt_templates.find_one({"id": body.template_id}, {"_id": 0})
+        if not tpl:
+            raise HTTPException(status_code=404, detail="Route not found")
         machines = {m["id"]: m for m in await _machines()}
-        exact = {(t.get("fabric_type") or t.get("name") or "").strip().lower() for t in await db.ppt_templates.find({}, {"_id": 0, "fabric_type": 1, "name": 1}).to_list(1000)}
-        for job in await db.ppt_jobs.find({"source": {"$ne": "print_run"}, "fabric_type": {"$regex": re.escape(fabric), "$options": "i"}}, {"_id": 0}).to_list(5000):
-            jf = (job.get("fabric_type") or "").strip().lower()
-            if jf != fabric and jf in exact:
-                report["own_stages"].append(job["job_no"])
-                continue
-            ops = job["ops"]
-            if ops and all(o["status"] == "done" for o in ops):
-                report["completed"].append(job["job_no"])
-                continue
-            keep = max((i for i, o in enumerate(ops) if o["status"] != "planned" or o.get("actual_metres", 0) > 0), default=-1) + 1
-            rest = list(body.route)
-            for o in ops[:keep]:
-                proc = (machines.get(o["machine_id"], {}).get("process") or "").strip().lower()
-                idx = next((i for i, mid in enumerate(rest) if mid == o["machine_id"]), None)
-                if idx is None and proc:
-                    idx = next((i for i, mid in enumerate(rest) if (machines.get(mid, {}).get("process") or "").strip().lower() == proc), None)
-                if idx is not None:
-                    rest = rest[idx + 1:]
-            if not rest:
-                report["nothing_left"].append(job["job_no"])
-                continue
-            if [o["machine_id"] for o in ops[keep:]] == rest:
-                report["already_same"].append(job["job_no"])
-                continue
-            old_ids = {o["id"] for o in ops[keep:]}
-            job["ops"] = ops[:keep] + [{"id": secrets.token_hex(6), "seq": 0, "machine_id": mid, "status": "planned", "planned": [],
-                                        "actual_metres": 0, "remarks": "", "updated_at": "", "updated_by": ""} for mid in rest]
-            for i, o in enumerate(job["ops"]):
-                o["seq"] = i
-            if keep < len(job["ops"]):
-                prev = job["ops"][keep - 1] if keep else None
-                first = max(date.today(), _d(job["start_date"]))
-                if prev and _op_end(prev):
-                    end = min(_op_end(prev), date.today()) if prev["status"] == "done" else _op_end(prev)
-                    first = max(first, end + _lead(machines, prev))
-                await _schedule(job, keep, first, exclude_ids=old_ids)
-            job["plan_mode"] = ""
-            await _save(job)
-            report["updated"].append(job["job_no"])
-        return report
+        route = [mid for mid in tpl["route"] if machines.get(mid, {}).get("is_active", True) and mid in machines]
+        job = await _get_job(job_id)
+        await _replace_route(job, route, machines)
+        job.setdefault("change_log", []).append({"field": "Route", "old": job.get("route_name", ""), "new": tpl["name"],
+                                                 "by": user.get("name", ""), "at": _now(), "via": "Line job"})
+        job["template_id"], job["route_name"] = tpl["id"], tpl["name"]
+        return await _save(job)
 
     @router.post("/templates")
     async def create_template(body: TemplateIn, request: Request):
         user = await require_admin(request)
-        _clean_template(body)
+        await _clean_template(body)
         await _check_machine_ids(body.route)
-        await _drop_same_fabric(body)
         doc = {"id": secrets.token_hex(8), **body.model_dump(), "created_by": user.get("name", ""), "created_at": _now()}
         await db.ppt_templates.insert_one(doc)
         doc.pop("_id", None)
-        rep = await _apply_route_to_jobs(body)
-        return {**doc, "jobs_updated": len(rep["updated"]), "jobs_report": rep}
+        return doc
 
     @router.put("/templates/{tpl_id}")
     async def update_template(tpl_id: str, body: TemplateIn, request: Request):
         await require_admin(request)
-        _clean_template(body)
-        await _check_machine_ids(body.route)
         if not await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 1}):
             raise HTTPException(status_code=404, detail="Template not found")
-        await _drop_same_fabric(body, tpl_id)
-        res = await db.ppt_templates.update_one({"id": tpl_id}, {"$set": body.model_dump()})
-        if not res.matched_count:
-            raise HTTPException(status_code=404, detail="Template not found")
-        rep = await _apply_route_to_jobs(body)
-        return {**(await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})), "jobs_updated": len(rep["updated"]), "jobs_report": rep}
+        await _clean_template(body, tpl_id)
+        await _check_machine_ids(body.route)
+        # Only line jobs created after this edit use the new stages.
+        await db.ppt_templates.update_one({"id": tpl_id}, {"$set": {**body.model_dump(), "updated_at": _now()}})
+        return await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
 
     @router.delete("/templates/{tpl_id}")
     async def delete_template(tpl_id: str, request: Request):
@@ -1034,4 +1032,15 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         route = [mid for mid in (t["route"] if t else []) if mid in active]
         return (route, t["name"]) if route else (await default_route(), "")
     router.route_for_fabric = route_for_fabric
+
+    async def route_by_id(tpl_id):
+        t = await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
+        if not t:
+            raise HTTPException(status_code=404, detail="Line stage route not found")
+        active = {m["id"] for m in await _machines(active_only=True)}
+        route = [mid for mid in t["route"] if mid in active]
+        if not route:
+            raise HTTPException(status_code=400, detail=f'Route "{t["name"]}" has no active stages')
+        return route, t["name"], t["id"]
+    router.route_by_id = route_by_id
     return router
