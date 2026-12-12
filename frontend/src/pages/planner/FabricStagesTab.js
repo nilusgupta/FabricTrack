@@ -60,11 +60,16 @@ export default function FabricStagesTab({ machines, isAdmin }) {
   useEffect(() => { load(); api.get('/fabric-types').then(r => setFabrics(r.data.map(x => x.name).sort((a, b) => a.localeCompare(b)))); }, [load]);
   const shown = rows.filter(t => !q || key(`${t.name} ${(t.fabric_types || []).join(' ')}`).includes(key(q)));
 
-  const open = (t, copy = false) => {
+  const open = (t, copy = false, fabric = '') => {
     const route = (t?.route || []).filter(id => byId[id]);
     if (t && route.length < t.route.length) toast.warning('Removed stages that no longer exist – check the order and save');
-    setForm({ id: copy ? '' : t?.id || '', name: t ? (copy ? `${t.name} (copy)` : t.name) : '', fabric_types: t?.fabric_types || [], route });
+    setForm({ id: copy ? '' : t?.id || '', name: t ? (copy ? `${t.name} (copy)` : t.name) : (fabric ? `${fabric} – ` : ''), fabric_types: t?.fabric_types || (fabric ? [fabric] : []), route });
   };
+  const groups = (() => {
+    const g = {};
+    shown.forEach(t => (t.fabric_types?.length ? t.fabric_types : ['']).forEach(f => { (g[f] = g[f] || []).push(t); }));
+    return Object.entries(g).sort(([a], [b]) => (!a) - (!b) || a.localeCompare(b));
+  })();
   const save = async (e) => {
     e.preventDefault();
     setBusy(true);
@@ -92,10 +97,18 @@ export default function FabricStagesTab({ machines, isAdmin }) {
           {isAdmin && <Button size="sm" className="rounded-sm shrink-0" onClick={() => open(null)} data-testid="add-route-btn"><Plus className="w-4 h-4 mr-1" /> Add route</Button>}
         </div>
       </div>
-      <div className="border border-zinc-200 rounded-sm bg-white divide-y divide-zinc-100">
-        {shown.map(t => <RouteRow key={t.id} t={t} byId={byId} isAdmin={isAdmin} onEdit={open} onCopy={x => open(x, true)} onDelete={remove} />)}
-        {!shown.length && <div className="px-3 py-8 text-center text-sm text-zinc-400">No line stage routes yet.</div>}
-      </div>
+      {groups.map(([fabric, list]) => (
+        <div key={fabric || 'none'} className="border border-zinc-200 rounded-sm bg-white" data-testid={`route-group-${fabric ? key(fabric).replace(/\s+/g, '-') : 'none'}`}>
+          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-zinc-50 border-b border-zinc-200">
+            <h3 className="text-sm font-semibold text-zinc-800">{fabric || 'Not tagged to a fabric'} <span className="text-xs font-normal text-zinc-500">· {list.length} route{list.length === 1 ? '' : 's'}</span></h3>
+            {isAdmin && fabric && <Button size="sm" variant="outline" className="h-7 rounded-sm text-xs" onClick={() => open(null, false, fabric)} data-testid={`add-route-for-${key(fabric).replace(/\s+/g, '-')}`}><Plus className="w-3.5 h-3.5 mr-1" /> Add route for {fabric}</Button>}
+          </div>
+          <div className="divide-y divide-zinc-100">
+            {list.map(t => <RouteRow key={`${fabric}-${t.id}`} t={t} byId={byId} isAdmin={isAdmin} onEdit={open} onCopy={x => open({ ...x, fabric_types: fabric ? [fabric] : x.fabric_types }, true)} onDelete={remove} />)}
+          </div>
+        </div>
+      ))}
+      {!groups.length && <div className="border border-zinc-200 rounded-sm bg-white px-3 py-8 text-center text-sm text-zinc-400">No line stage routes yet.</div>}
       <Dialog open={!!form} onOpenChange={o => !o && setForm(null)}>
         <DialogContent className="max-w-lg rounded-sm max-h-[90vh] overflow-y-auto" data-testid="route-dialog">
           <DialogHeader><DialogTitle>{form?.id ? 'Edit route' : 'New line stage route'}</DialogTitle></DialogHeader>
