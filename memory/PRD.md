@@ -303,3 +303,4 @@
 - 2026-12-09: Customer WhatsApp number; PO page 'Send status to customer' (wa.me with PO, delivery, expected ready, per-design stage; opens contact picker if no number).
 - 2026-12-10: Reports → Day sheet (enquiries): GET /api/reports/stage-eta/day-sheet?day&departments — per stage: carried forward (current stage ETA before day), due that day, done that day; dept filter, prev/next, print; sales-scoped.
 - 2026-12-10: Day sheet stage filter chips (multi-select, remembered, pending count badge).
+- 2026-12-12: Stage promised dates (enquiry.stage_promises; PUT /api/enquiries/{id}/stage-promise, locked after save except admin) on Day sheet + enquiry page; promise overrides ETA everywhere; Reports → On-time (GET /api/reports/stage-eta/on-time): by person, by stage, weekly trend, delays list.

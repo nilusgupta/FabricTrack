@@ -158,7 +158,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             fabric = fabric_map.get(enq.get("fabric_type", ""), {})
             variance = None
             if current_stage_id:
-                variance = (today - (base + timedelta(days=cells[current_stage_id]["cum_days"]))).days
+                variance = (today - _parse_date(cells[current_stage_id]["eta"])).days
             elif last_done_variance is not None:
                 variance = last_done_variance
             rows.append({

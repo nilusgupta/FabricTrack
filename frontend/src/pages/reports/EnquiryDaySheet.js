@@ -12,9 +12,9 @@ const shift = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.g
 const GROUPS = [['carried', 'Carried forward', 'text-rose-600'], ['due', 'Due this day', 'text-amber-700'], ['done', 'Done this day', 'text-emerald-700']];
 
 const Item = ({ it, kind, reload }) => (
-  <li className="flex items-center gap-2 py-1.5 border-t border-zinc-100 first:border-0 text-xs">
+  <li className="flex flex-wrap items-center gap-2 py-1.5 border-t border-zinc-100 first:border-0 text-xs">
     {it.image_path ? <EnquiryThumbnail imagePath={it.image_path} /> : <span className="w-8" />}
-    <Link to={`/enquiries/${it.enquiry_id}?returnTo=${encodeURIComponent("/reports?tab=daysheet")}`} className="min-w-0 flex-1 truncate hover:underline" data-testid={`eds-item-${kind}-${it.enquiry_id}`}>
+    <Link to={`/enquiries/${it.enquiry_id}?returnTo=${encodeURIComponent("/reports?tab=daysheet")}`} className="min-w-[55%] flex-1 truncate hover:underline" data-testid={`eds-item-${kind}-${it.enquiry_id}`}>
       <b className="text-zinc-900">#{it.enquiry_number}</b> · {it.customer_name} · {it.fabric_type}{it.style_no ? ` · ${it.style_no}` : ''}
     </Link>
     <span className={`shrink-0 tabular-nums ${kind === 'carried' ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>

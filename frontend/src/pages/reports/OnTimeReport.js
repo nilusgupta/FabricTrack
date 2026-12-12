@@ -59,13 +59,13 @@ export default function OnTimeReport() {
             <div className="text-sm font-semibold text-zinc-800 mb-2">Weekly trend</div>
             {!weekly.length ? <p className="text-xs text-zinc-400">No stages done in this period.</p> : (
               <ResponsiveContainer width="100%" height={240}>
-                <ComposedChart data={weekly}>
+                <ComposedChart data={weekly} barCategoryGap="20%">
                   <CartesianGrid strokeDasharray="3 3" stroke="#f4f4f5" />
                   <XAxis dataKey="label" tick={{ fontSize: 11 }} /><YAxis yAxisId="n" tick={{ fontSize: 11 }} allowDecimals={false} />
                   <YAxis yAxisId="p" orientation="right" domain={[0, 100]} tick={{ fontSize: 11 }} unit="%" />
                   <Tooltip /><Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar yAxisId="n" dataKey="on_time" name="On time" stackId="a" fill="#047857" />
-                  <Bar yAxisId="n" dataKey="late" name="Late" stackId="a" fill="#e11d48" />
+                  <Bar yAxisId="n" dataKey="on_time" name="On time" stackId="a" fill="#047857" maxBarSize={48} />
+                  <Bar yAxisId="n" dataKey="late" name="Late" stackId="a" fill="#e11d48" maxBarSize={48} />
                   <Line yAxisId="p" dataKey="on_time_pct" name="On-time %" stroke="#18181b" strokeWidth={2} dot />
                 </ComposedChart>
               </ResponsiveContainer>

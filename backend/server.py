@@ -822,6 +822,10 @@ async def set_stage_promise(enquiry_id: str, req: StagePromiseIn, request: Reque
         raise HTTPException(status_code=404, detail="Enquiry not found")
     if not await db.stages.find_one({"id": req.stage_id}, {"_id": 1}):
         raise HTTPException(status_code=404, detail="Stage not found")
+    full = await db.enquiries.find_one({"id": enquiry_id}, {"_id": 0, "department": 1})
+    dept = await db.departments.find_one({"name": (full or {}).get("department", "")}, {"_id": 0, "stage_hierarchy": 1}) or {}
+    if dept.get("stage_hierarchy") and req.stage_id not in {h["stage_id"] for h in dept["stage_hierarchy"]}:
+        raise HTTPException(status_code=400, detail="This stage is not part of the enquiry's department")
     old = (enq.get("stage_promises") or {}).get(req.stage_id) or {}
     if old.get("date") and user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Promised date already saved – only admin can change it")
@@ -924,6 +928,19 @@ async def get_enquiry(enquiry_id: str, request: Request):
     stages = await db.stages.find({}, {"_id": 0}).sort("order", 1).to_list(100)
     sv = enquiry.get("stage_values", {})
     delay_status = {}
+    # Planned date per stage = created date + cumulative lead time along the department's stage order (same as Day sheet)
+    dept = await db.departments.find_one({"name": enquiry.get("department", "")}, {"_id": 0, "stage_hierarchy": 1}) or {}
+    by_id = {st["id"]: st for st in stages}
+    order = [h["stage_id"] for h in sorted(dept.get("stage_hierarchy") or [], key=lambda h: h.get("order", 0)) if h["stage_id"] in by_id] or [st["id"] for st in stages]
+    planned_map, cum = {}, 0
+    try:
+        base = datetime.fromisoformat(str(enquiry.get("created_at", ""))[:10]).date()
+    except ValueError:
+        base = None
+    for psid in order:
+        cum += int(by_id[psid].get("lead_time_days") or 0)
+        if base:
+            planned_map[psid] = (base + timedelta(days=cum)).isoformat()
     for i, stage in enumerate(stages):
         sid = stage["id"]
         lead_time = stage.get("lead_time_days", 0)
@@ -963,7 +980,7 @@ async def get_enquiry(enquiry_id: str, request: Request):
         elif stage_value:
             status = "completed"
         delay_status[sid] = {"status": status, "due_date": due_date, "days_diff": days_diff, "lead_time_days": lead_time,
-                             "promise": (enquiry.get("stage_promises") or {}).get(sid)}
+                             "promise": (enquiry.get("stage_promises") or {}).get(sid), "planned_eta": planned_map.get(sid, "")}
     enquiry["delay_status"] = delay_status
     return enquiry
 

@@ -1,0 +1,38 @@
+{
+  "summary": "Tested stage promise (ETA) date feature end-to-end. Backend: 7/7 pytest pass covering PUT /api/enquiries/{id}/stage-promise (sales first save OK, second change/clear by sales 403 'only admin can change it', admin change keeps history, admin clear unsets, invalid date 400, unknown stage 404, unknown enquiry 404, sales on unassigned customer 403), promise override in day-sheet (eta=promise, planned_eta=lead-time; past promise -> carried with days_overdue, future promise -> due on that day), Stage ETA report cells (planned_eta + promise), GET /api/enquiries/{id} delay_status.promise + due_date, and /reports/stage-eta/on-time (late with days_late=10 vs lead-time target, on-time with promise, weekly Monday bucket, by_stage promised count, open_overdue for open stage past target, person=done_by, sales scope). UI: Day sheet promise input + confirm dialog + save works for sales; sales sees locked 'Promised 31 Dec' (promise-...-locked) and no input; admin keeps editable input and can change; Enquiry detail promise box per stage works and locks for sales after save ('Promised 30 Dec · Sales Tester'); admin sees editable value; On-time tab shows From/To, KPIs, weekly chart, by person/by stage tables, Delays list with working enquiry links.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/enquiries/{id} delay_status", "issue": "When no promise, due_date is computed from previous stage's updated_at + lead_time using GLOBAL stage order (not department hierarchy, not created_at + cumulative lead time as in stage_eta._build_rows). First stage and stages whose previous stage is not done get due_date=None. So detail page target differs from Day sheet/On-time target and the 'planned <date>' hint is missing."},
+      {"endpoint": "PUT /api/enquiries/{id}/stage-promise", "issue": "Does not validate that stage_id belongs to the enquiry's department hierarchy; promise can be saved for an irrelevant stage."},
+      {"endpoint": "stage_eta._build_rows variance_days", "issue": "variance for current stage still uses lead-time planned date (base+cum_days), ignoring promise, while eta/status use promise – inconsistent."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "EnquiryDetailPage PromiseDate", "issue": "'planned <date>' hint not shown on detail page for stages (verified on first stage 'Strike off Receipt date' and 'Cad Ready Date' of a new enquiry) because planned={ds.due_date} is null (see backend delay_status). Requirement says each not-done stage shows planned hint.", "selector": "[data-testid='promise-<stageId>-<enquiryId>']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reports > Day sheet (mobile 390px)", "issues": ["Stage card row overflows the viewport; promise date input is clipped on the right (card cut off). Wrap promise box to a second line on small screens."]},
+      {"screen": "Reports > On-time weekly chart", "issues": ["With a single week the bar fills the full chart width; set maxBarSize."]},
+      {"screen": "PromiseDate / On-time / Day sheet", "issues": ["Uses native browser <input type=date> instead of shadcn Calendar/Popover date picker."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration36_stage_promise_ontime.py", "/app/backend/tests/ui36_setup.py", "/app/test_reports/pytest/pytest_iteration36.xml"],
+  "action_items": [
+    "Make get_enquiry delay_status planned due_date consistent with stage_eta (created_at + cumulative lead_time along department hierarchy) or expose planned_eta per stage, so the detail page always shows the 'planned <date>' hint",
+    "Fix Day sheet row layout on mobile (promise input clipped)",
+    "Optional: validate stage_id is in the enquiry's department hierarchy in set_stage_promise; use promise in variance_days"
+  ],
+  "critical_code_review_comments": [
+    "server.py get_enquiry delay_status uses global stage order + prev-stage done date; diverges from stage_eta targets used in reports",
+    "PromiseDate save for admin changing an existing promise has no confirm (fine), but there is no visual indicator for admin that the date is already a locked promise"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration36_stage_promise_ontime.py", "/app/backend/tests/ui36_setup.py"],
+  "success_rate": {"backend": "100%", "frontend": "90%"},
+  "seed_data_creation": "Created and deleted TEST_Promise Cust 36 / TEST_Promise Other 36 / TEST_UI36 Cust customers and their TEST enquiries (one test enquiry's created_at backdated in Mongo to produce a late stage). All removed; no promises left on real enquiries (count of stage_promises docs = 0).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin dept hierarchy: Strike off (d52e64...,lead 0) -> Cad Ready (ca4b54...,lead 1). New enquiry in Admin dept is due today on Strike off. Run pytest with -p no:xdist. ui36_setup.py creates UI fixtures; 'clean' arg removes them (reads /tmp/ui36.json)."
+}
