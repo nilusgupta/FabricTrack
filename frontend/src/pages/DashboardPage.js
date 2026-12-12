@@ -5,6 +5,7 @@ import { Badge } from '../components/ui/badge';
 import { FileText, Users, Layers, Clock, ArrowRight } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { LatePoCard } from './dashboard/LatePoCard';
+import { PromiseNeededCard } from './dashboard/PromiseNeededCard';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 
 export default function DashboardPage() {
@@ -71,6 +72,7 @@ export default function DashboardPage() {
       </div>
 
       <LatePoCard />
+      <PromiseNeededCard />
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="stat-cards">

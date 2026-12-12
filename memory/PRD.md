@@ -304,3 +304,4 @@
 - 2026-12-10: Reports → Day sheet (enquiries): GET /api/reports/stage-eta/day-sheet?day&departments — per stage: carried forward (current stage ETA before day), due that day, done that day; dept filter, prev/next, print; sales-scoped.
 - 2026-12-10: Day sheet stage filter chips (multi-select, remembered, pending count badge).
 - 2026-12-12: Stage promised dates (enquiry.stage_promises; PUT /api/enquiries/{id}/stage-promise, locked after save except admin) on Day sheet + enquiry page; promise overrides ETA everywhere; Reports → On-time (GET /api/reports/stage-eta/on-time): by person, by stage, weekly trend, delays list.
+- 2026-12-12: Dashboard 'stages need a promised date' card (GET /api/reports/stage-eta/promise-needed?user_id=me|all|id): current stage assigned to person with no promise, inline promise entry; admin can view everyone/any user.

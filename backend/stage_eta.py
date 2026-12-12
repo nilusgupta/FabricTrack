@@ -315,6 +315,29 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
         }
 
+    @router.get("/promise-needed")
+    async def promise_needed(request: Request, user_id: Optional[str] = None):
+        # Open enquiries whose current stage is assigned to the person and has no promised date yet.
+        user = await get_current_user(request)
+        uid = user_id if (user_id and user.get("role") == "admin") else str(user["_id"])
+        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
+        query = scoped({"$or": [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]}, await customer_scope(db, user))
+        enquiries = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1,
+                                                    "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1,
+                                                    "stage_values": 1, "stage_promises": 1}).to_list(20000)
+        names = {s["id"]: s.get("name", "") for s in stages_sorted}
+        out = []
+        for r in _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, datetime.now(timezone.utc).date()):
+            sid = r["current_stage_id"]
+            c = r["cells"].get(sid) if sid else None
+            if not c or c["promise"] or (uid != "all" and uid not in c["assigned_ids"]):
+                continue
+            out.append({k: r[k] for k in ("enquiry_id", "enquiry_number", "customer_name", "fabric_type", "style_no", "department", "image_path")}
+                       | {"stage_id": sid, "stage_name": names.get(sid, ""), "planned_eta": c["planned_eta"],
+                          "assigned_users": c["assigned_users"], "overdue": c["planned_eta"] < datetime.now(timezone.utc).date().isoformat()})
+        out.sort(key=lambda x: (x["planned_eta"], x["enquiry_number"] or 0))
+        return {"user_id": uid, "items": out}
+
     @router.get("/on-time")
     async def on_time_report(request: Request, date_from: Optional[str] = None, date_to: Optional[str] = None):
         # Stage target (promised date, else planned from lead time) vs actual done date – by person, by stage, weekly.
