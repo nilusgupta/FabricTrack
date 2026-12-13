@@ -34,7 +34,7 @@ export default function CommitmentsReport() {
   const [data, setData] = useState(null);
   useEffect(() => { if (isAdmin) api.get('/users').then(r => setUsers(r.data)).catch(() => {}); }, [isAdmin]);
   useEffect(() => { setData(null); api.get('/reports/stage-eta/commitments', { params: { date_from: from, date_to: to, user_id: who || undefined } }).then(r => setData(r.data)).catch(() => setData(null)); }, [from, to, who]);
-  const tot = data ? data.rows.reduce((a, r) => ({ t: a.t + r.target, f: a.f + r.fulfilled, s: a.s + r.short }), { t: 0, f: 0, s: 0 }) : null;
+  const tot = data ? data.rows.filter(r => !r.today).reduce((a, r) => ({ t: a.t + r.target, f: a.f + r.fulfilled, s: a.s + r.short }), { t: 0, f: 0, s: 0 }) : null;
   const weekly = (data?.weekly || []).map(w => ({ ...w, label: fmtDay(w.week), short: w.target - w.fulfilled }));
 
   return (

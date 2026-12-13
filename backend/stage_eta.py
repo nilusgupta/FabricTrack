@@ -392,12 +392,17 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         u = await db.users.find_one({"_id": ObjectId(uid)}, {"name": 1}) if ObjectId.is_valid(uid) else None
         if not u:
             raise HTTPException(status_code=404, detail="User not found")
-        stage_names = {s["id"]: s.get("name", "") async for s in db.stages.find({}, {"_id": 0, "id": 1, "name": 1})}
+        stages = {s["id"]: s async for s in db.stages.find({}, {"_id": 0, "id": 1, "name": 1, "assigned_users": 1})}
+        stage_names = {k: v.get("name", "") for k, v in stages.items()}
+        if len({(i.stage_id, i.customer_name.strip()) for i in body.items}) != len(body.items):
+            raise HTTPException(status_code=400, detail="Each stage and customer can appear only once")
         saved, todo = [], []
         for it in body.items:  # validate everything before writing anything
             cust = it.customer_name.strip()
             if it.stage_id not in stage_names:
                 raise HTTPException(status_code=400, detail="Unknown stage")
+            if not is_admin and uid not in (stages[it.stage_id].get("assigned_users") or []):
+                raise HTTPException(status_code=403, detail=f"{stage_names[it.stage_id]} is not assigned to you")
             if names is not None and cust not in names:
                 raise HTTPException(status_code=403, detail=f"{cust} is not assigned to you")
             key = {"user_id": uid, "date": today.isoformat(), "stage_id": it.stage_id, "customer_name": cust}
@@ -510,7 +515,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
     async def enquiry_day_sheet(request: Request, day: Optional[str] = None, departments: Optional[str] = None):
         # Per stage: enquiries whose current stage is due on the day, plus undone ones carried forward, plus done that day.
         user = await get_current_user(request)
-        d = _parse_date(day) or datetime.now(timezone.utc).date()
+        d = _parse_date(day) or _today()
         stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
         query: Dict[str, Any] = scoped({"$or": [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]}, await customer_scope(db, user))
         if _csv_list(departments):
@@ -519,7 +524,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                                                     "po_no": 1, "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1}).to_list(20000)
         rows = _build_rows(enquiries, stages_sorted, dept_map, fabric_map, user_map, d)
         out = {s["id"]: {"stage_id": s["id"], "stage_name": s.get("name", ""), "assigned_users": [user_map.get(u, u) for u in s.get("assigned_users", [])],
-                         "due": [], "carried": [], "done": []} for s in stages_sorted}
+                         "assigned_ids": s.get("assigned_users", []), "due": [], "carried": [], "done": []} for s in stages_sorted}
         for r in rows:
             item = {k: r[k] for k in ("enquiry_id", "enquiry_number", "customer_name", "fabric_type", "style_no", "po_no", "department", "image_path")}
             for sid, cell in r["cells"].items():

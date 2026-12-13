@@ -37,7 +37,7 @@ const CustomerHead = ({ cust, items, sid, commit }) => {
     <div className="flex flex-wrap items-center gap-2 bg-zinc-50 px-2 py-1 text-[11px]" data-testid={`eds-cust-${id}`}>
       <span className="font-semibold text-zinc-800 truncate flex-1 min-w-[40%]">{cust || '—'}</span>
       <span className="tabular-nums text-zinc-600">{items.length} pending{late ? <b className="text-rose-600"> · {late} late</b> : ''}</span>
-      {commit && <>
+      {commit && (commit.isAdmin || commit.canStage(sid)) && <>
         {c?.carried_in > 0 && <span className="text-amber-700 tabular-nums" title="Shortfall from your last commitment">+{c.carried_in} carried</span>}
         <span className="text-zinc-500">Today:</span>
         <CommitBox c={c} id={id} canEdit={commit.isAdmin} value={commit.vals[`${sid}|${cust}`]} onChange={v => commit.set(sid, cust, v)} />

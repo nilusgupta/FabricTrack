@@ -31,7 +31,7 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
   useEffect(() => { if (isToday) loadMine(); }, [isToday, loadMine, tick]);
   const saved = Object.fromEntries((mine?.items || []).map(c => [`${c.stage_id}|${c.customer_name}`, c]));
   const isAdmin = user?.role === 'admin';
-  const commit = isToday && mine ? { isAdmin, vals, get: (sid, cust) => saved[`${sid}|${cust}`], set: (sid, cust, v) => setVals(x => ({ ...x, [`${sid}|${cust}`]: v })) } : null;
+  const commit = isToday && mine ? { isAdmin, vals, canStage: (sid) => (data?.stages || []).find(g => g.stage_id === sid)?.assigned_ids?.includes(user?._id || user?.id), get: (sid, cust) => saved[`${sid}|${cust}`], set: (sid, cust, v) => setVals(x => ({ ...x, [`${sid}|${cust}`]: v })) } : null;
   const edits = Object.entries(vals).filter(([k, v]) => v !== '' && (isAdmin || !saved[k]?.locked) && Number(v) !== saved[k]?.committed);
   const errText = (e) => { const d = e.response?.data?.detail; return Array.isArray(d) ? d.map(x => x.msg).join(', ') : (typeof d === 'string' ? d : 'Failed'); };
   const save = async () => {

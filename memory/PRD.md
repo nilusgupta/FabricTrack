@@ -313,3 +313,4 @@
 
 ## 2026-12-13
 - Enquiry Day sheet: each stage card is now grouped by customer (count per customer); "My commitments for today" panel (customer-wise commit, locked, carry-forward) shown at top of Day sheet when viewing today. Shared CommitPanel used by My Day Plan page too.
+- 2026-12-13 (later): My Day Plan page/menu REMOVED. Commitments now taken inside Reports > Day sheet: each stage card groups pending enquiries by customer; next to each customer header (today only) the user enters how many they will complete today; sticky commit bar with Target/Done. Commitments are per user + stage + customer (unique index), locked for non-admin after save, only on stages assigned to the user (admin any), shortfall carries forward. API: GET/POST /api/reports/stage-eta/day-commits. Commitments report has By stage table; KPI cards exclude today's running rows. Tests: backend/tests/test_iteration39_day_sheet_commits.py (17 pass).

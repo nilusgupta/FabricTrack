@@ -1,0 +1,36 @@
+{
+  "summary": "Tested the Day sheet per stage+customer commitments that replace My Day Plan, on both backend and frontend. Backend: 16/16 pytest pass (my-day gives 404, day-commits GET/POST checks 400/422/403, lock, admin overwrite, admin user_id, carry-forward from a commitment seeded for yesterday, done_today after a stage is completed through PUT, commitments report by_stage plus non-admin scoping, unique index). UI: the sidebar has no 'My Day Plan' and /my-day goes to the dashboard. Day sheet groups items by customer with 'N pending · X late', '+N carried' and an input box next to each customer. The commit button turns on only after a number is entered; the confirm dialog, toast, lock for the sales user (eds-locked) and editable inputs for admin all work. Prev/next hide the commit bar and inputs. Out-of-range values show an error toast. Commitments tab shows a By stage table and a Stage column. Found one real bug: the Commitments KPI cards count today's in-progress rows inconsistently.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/reports/stage-eta/day-commits", "issue": "Duplicate stage+customer items in one body all pass the lock check, because old is looked up before any write. The last one wins, so a non-admin can send several values for the same key in one request. Reject duplicate keys."},
+      {"endpoint": "POST /api/reports/stage-eta/day-commits", "issue": "A user can commit for any stage, not only stages assigned to them. Example: a sales user can commit on 'Strike off Receipt date', which is assigned to admin. done_today only counts the user's own completions and the user may not be allowed to complete that stage, so such a commitment can never be met and carries forward for ever."},
+      {"endpoint": "GET /api/reports/stage-eta/day-sheet vs day-commits", "issue": "Day sheet uses the UTC date (default day and the 'done' date from updated_at), while day-commits uses the IST date. Between 00:00 and 05:30 IST the sheet's 'Done this day' and the commit done_today/today date disagree. The frontend's isToday uses the browser's local date."},
+      {"endpoint": "_done_counts", "issue": "Scans every enquiry with stage_values on each GET/POST/carry call, and _carry calls it again for every key. This gets slower as data grows. Filter by stage_values.*.updated_by, or keep a completions log."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "CommitmentsReport KPI cards", "issue": "The Target and Fulfilled totals are summed over data.rows including today's in-progress rows, but Short is 0 for today. The cards disagree with each other and with the by_* tables, which leave today out. Seen: Target 13, Short 2, by-person target 2. Filter out r.today in the tot reduce.", "selector": "[data-testid='commit-kpi-target'], [data-testid='commit-kpi-pct']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration39_day_sheet_commits.py", "/app/backend/tests/ui39_setup.py", "/app/test_reports/pytest/pytest_iter39.xml"],
+  "action_items": [
+    "CommitmentsReport.js line 37: leave today's rows (r.today) out of the KPI totals so they match the aggregates",
+    "day-commits POST: reject duplicate (stage_id, customer_name) items in one body",
+    "Consider limiting commit inputs and the POST to stages the user is assigned to (admin exempt)",
+    "Use the IST date in the day-sheet default day and done date so it matches day-commits"
+  ],
+  "critical_code_review_comments": [
+    "Carried shortfall is counted again in every later day's target and short, so summing short across days counts the same unmet units more than once in the by_person/by_customer totals",
+    "Deleting an enquiry leaves its enquiry_history docs behind (seen in test cleanup)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration39_day_sheet_commits.py", "/app/backend/tests/ui39_setup.py"],
+  "success_rate": {"backend": "100%", "frontend": "95% (KPI totals inconsistency)"},
+  "seed_data_creation": "Temporary only: TEST sales users, TEST customers, TEST enquiries and day_commitments, including yesterday's rows inserted straight into mongo. All deleted afterwards; verified 0 left.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -p no:xdist (tests depend on order). The test creates its own sales user and customers. For UI state run `python /app/backend/tests/ui39_setup.py`, which creates sales user test_ui39_sales@example.com / Pass1234!, customer 'TEST_UI39 Cust' and a Sales-dept enquiry due today at stage d52e…. Then run `python ui39_setup.py clean`. The commit input testid is eds-commit-{stageId}-test-ui39-cust. The existing Sales Tester user's password is unknown."
+}
