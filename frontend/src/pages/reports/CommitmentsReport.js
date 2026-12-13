@@ -70,13 +70,14 @@ export default function CommitmentsReport() {
           <div className="grid gap-4 xl:grid-cols-2">
             <AggTable title="By person" rows={data.by_person} labelKey="person" testId="commit-person" />
             <AggTable title="By customer" rows={data.by_customer} labelKey="customer_name" testId="commit-customer" />
+            <AggTable title="By stage" rows={data.by_stage || []} labelKey="stage_name" testId="commit-stage" />
           </div>
           <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto" data-testid="commit-days">
             <div className="px-3 py-2 text-sm font-semibold text-zinc-800">Day by day</div>
             <table className="w-full text-xs">
-              <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide"><tr>{['Date', 'Person', 'Customer', 'Committed', 'Carried', 'Target', 'Done', 'Fulfilled %'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+              <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide"><tr>{['Date', 'Person', 'Stage', 'Customer', 'Committed', 'Carried', 'Target', 'Done', 'Fulfilled %'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
               <tbody>{data.rows.map(r => (
-                <tr key={`${r.date}-${r.user_id}-${r.customer_name}`}><td className={TD}>{fmtDay(r.date)}</td><td className={TD}>{r.user_name}</td><td className={TD}>{r.customer_name}</td>
+                <tr key={`${r.date}-${r.user_id}-${r.stage_id}-${r.customer_name}`}><td className={TD}>{fmtDay(r.date)}</td><td className={TD}>{r.user_name}</td><td className={TD}>{r.stage_name || '—'}</td><td className={TD}>{r.customer_name}</td>
                   <td className={TD}>{r.committed}</td><td className={TD}>{r.carried_in}</td><td className={TD}>{r.target}</td><td className={TD}>{r.done}</td><td className={TD}>{r.today ? <span className="text-zinc-500">in progress</span> : <Pct p={r.pct} />}</td></tr>
               ))}</tbody>
             </table>

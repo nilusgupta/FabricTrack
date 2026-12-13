@@ -2237,7 +2237,9 @@ async def startup():
     # Promised stage dates were retired: clear any saved ones (idempotent).
     await db.enquiries.update_many({"stage_promises": {"$exists": True}}, {"$unset": {"stage_promises": ""}})
     await db.enquiry_history.delete_many({"type": "promise"})
-    await db.day_commitments.create_index([("user_id", 1), ("date", 1), ("customer_name", 1)], unique=True)
+    if "user_id_1_date_1_customer_name_1" in await db.day_commitments.index_information():
+        await db.day_commitments.drop_index("user_id_1_date_1_customer_name_1")
+    await db.day_commitments.create_index([("user_id", 1), ("date", 1), ("stage_id", 1), ("customer_name", 1)], unique=True)
     await db.users.create_index("email", unique=True)
     await db.ppt_jobs.create_index("design_id", unique=True, partialFilterExpression={"design_id": {"$type": "string", "$gt": ""}})
     await db.login_attempts.create_index("identifier")

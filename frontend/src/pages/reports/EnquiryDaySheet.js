@@ -1,55 +1,14 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Printer } from 'lucide-react';
 import api from '../../lib/api';
 import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 import { fmtDay } from '../planner/plannerUtils';
-import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
-import { CommitPanel } from '../myday/CommitPanel';
+import { toast } from 'sonner';
+import { useAuth } from '../../contexts/AuthContext';
+import { StageCard } from './DaySheetStageCard';
 
 const shift = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
-const slug = (s) => (s || 'none').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-const byCustomer = (items) => {
-  const m = {};
-  items.forEach(it => { (m[it.customer_name || ''] = m[it.customer_name || ''] || []).push(it); });
-  return Object.entries(m).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
-};
-const GROUPS = [['carried', 'Carried forward', 'text-rose-600'], ['due', 'Due this day', 'text-amber-700'], ['done', 'Done this day', 'text-emerald-700']];
-
-const Item = ({ it, kind, reload }) => (
-  <li className="flex flex-wrap items-center gap-2 py-1.5 border-t border-zinc-100 first:border-0 text-xs">
-    {it.image_path ? <EnquiryThumbnail imagePath={it.image_path} /> : <span className="w-8" />}
-    <Link to={`/enquiries/${it.enquiry_id}?returnTo=${encodeURIComponent("/reports?tab=daysheet")}`} className="min-w-[55%] flex-1 truncate hover:underline" data-testid={`eds-item-${kind}-${it.enquiry_id}`}>
-      <b className="text-zinc-900">#{it.enquiry_number}</b> · {it.fabric_type}{it.style_no ? ` · ${it.style_no}` : ''}
-    </Link>
-    <span className={`shrink-0 tabular-nums ${kind === 'carried' ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>
-      {kind === 'carried' ? `due ${fmtDay(it.eta)} · ${it.days_overdue}d late` : kind === 'done' ? (it.days_late ? `${it.days_late}d late` : 'on time') : it.department}
-    </span>
-  </li>
-);
-
-const StageCard = ({ g, reload }) => (
-  <div className="border border-zinc-200 rounded-sm bg-white p-3 break-inside-avoid" data-testid={`eds-stage-${g.stage_id}`}>
-    <div className="flex items-baseline justify-between gap-2">
-      <h4 className="font-semibold text-sm text-zinc-900">{g.stage_name}</h4>
-      <span className="text-[11px] text-zinc-500">{g.carried.length + g.due.length} to do · {g.done.length} done</span>
-    </div>
-    {g.assigned_users.length > 0 && <p className="text-[11px] text-zinc-500">{g.assigned_users.join(', ')}</p>}
-    {GROUPS.map(([k, l, cls]) => g[k].length > 0 && (
-      <div key={k} className="mt-2" data-testid={`eds-${k}-${g.stage_id}`}>
-        <div className={`text-[10px] font-semibold uppercase tracking-wide ${cls}`}>{l} ({g[k].length})</div>
-        {byCustomer(g[k]).map(([cust, items]) => (
-          <div key={cust} className="mt-1" data-testid={`eds-cust-${k}-${g.stage_id}-${slug(cust)}`}>
-            <div className="flex items-center justify-between bg-zinc-50 px-2 py-1 text-[11px] font-semibold text-zinc-700"><span className="truncate">{cust || '—'}</span><span className="tabular-nums text-zinc-500">{items.length}</span></div>
-            <ul className="pl-2">{items.map(it => <Item key={`${k}-${it.enquiry_id}`} it={it} kind={k} reload={reload} />)}</ul>
-          </div>
-        ))}
-      </div>
-    ))}
-  </div>
-);
-
 export default function EnquiryDaySheet({ departments, stages = [] }) {
   const [day, setDay] = useState(new Date().toLocaleDateString('en-CA'));
   const [dept, setDept] = useState('');
@@ -58,10 +17,36 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
   useEffect(() => { localStorage.setItem('eds-stages', JSON.stringify(picked)); }, [picked]);
   const toggle = (id) => setPicked(p => (p.includes(id) ? p.filter(x => x !== id) : [...p, id]));
   const [tick, setTick] = useState(0);
-  const reload = () => setTick(t => t + 1);
   useEffect(() => {
     api.get('/reports/stage-eta/day-sheet', { params: { day, departments: dept || undefined } }).then(r => setData(r.data)).catch(() => setData({ stages: [] }));
   }, [day, dept, tick]);
+  const { user } = useAuth();
+  const isToday = day === new Date().toLocaleDateString('en-CA');
+  const [mine, setMine] = useState(null);
+  const [vals, setVals] = useState({});
+  const [busy, setBusy] = useState(false);
+  const loadMine = useCallback(() => api.get('/reports/stage-eta/day-commits').then(r => {
+    setMine(r.data); setVals(Object.fromEntries(r.data.items.map(c => [`${c.stage_id}|${c.customer_name}`, c.committed ?? ''])));
+  }).catch(() => setMine({ items: [] })), []);
+  useEffect(() => { if (isToday) loadMine(); }, [isToday, loadMine, tick]);
+  const saved = Object.fromEntries((mine?.items || []).map(c => [`${c.stage_id}|${c.customer_name}`, c]));
+  const isAdmin = user?.role === 'admin';
+  const commit = isToday && mine ? { isAdmin, vals, get: (sid, cust) => saved[`${sid}|${cust}`], set: (sid, cust, v) => setVals(x => ({ ...x, [`${sid}|${cust}`]: v })) } : null;
+  const edits = Object.entries(vals).filter(([k, v]) => v !== '' && (isAdmin || !saved[k]?.locked) && Number(v) !== saved[k]?.committed);
+  const errText = (e) => { const d = e.response?.data?.detail; return Array.isArray(d) ? d.map(x => x.msg).join(', ') : (typeof d === 'string' ? d : 'Failed'); };
+  const save = async () => {
+    const bad = edits.find(([, v]) => !Number.isInteger(Number(v)) || Number(v) < 0 || Number(v) > 500);
+    if (bad) { toast.error(`${bad[0].split('|')[1]}: enter a whole number from 0 to 500`); return; }
+    const total = edits.reduce((n, [, v]) => n + Number(v), 0);
+    if (!window.confirm(`Commit to complete ${total} enquiries today? Once saved only admin can change it.`)) return;
+    setBusy(true);
+    try {
+      await api.post('/reports/stage-eta/day-commits', { items: edits.map(([k, v]) => { const [stage_id, ...c] = k.split('|'); return { stage_id, customer_name: c.join('|'), committed: Number(v) }; }) });
+      toast.success("Today's commitment saved"); loadMine();
+    } catch (e) { toast.error(errText(e)); }
+    finally { setBusy(false); }
+  };
+  const mineTot = (k) => (mine?.items || []).reduce((n, c) => n + (c[k] || 0), 0);
   const shown = (data?.stages || []).filter(g => !picked.length || picked.includes(g.stage_id));
   const tot = (k) => shown.reduce((n, g) => n + g[k].length, 0);
 
@@ -93,15 +78,17 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
           );
         })}
       </div>
-      {day === new Date().toLocaleDateString('en-CA') && (
-        <div className="space-y-2 print:hidden" data-testid="eds-commit-section">
-          <h3 className="text-sm font-semibold text-zinc-900">My commitments for today <span className="font-normal text-zinc-500">— customer-wise, enquiries waiting on your stages</span></h3>
-          <CommitPanel returnTo="/reports?tab=daysheet" />
+      {commit && (
+        <div className="flex flex-wrap items-center gap-3 border border-zinc-200 bg-white rounded-sm px-3 py-2 sticky top-0 z-10 print:hidden" data-testid="eds-commit-bar">
+          <span className="text-sm font-semibold text-zinc-900">My commitment today</span>
+          <span className="text-xs text-zinc-600 tabular-nums" data-testid="eds-commit-summary">Target {mineTot('target')} · Done {mineTot('done_today')}{mineTot('carried_in') ? ` · ${mineTot('carried_in')} carried from earlier` : ''}</span>
+          <span className="text-xs text-zinc-500">Enter how many enquiries you will complete today next to each customer.</span>
+          <Button size="sm" className="h-8 rounded-sm ml-auto" disabled={!edits.length || busy} onClick={save} data-testid="eds-commit-btn">{busy ? 'Saving…' : `Commit for today${edits.length ? ` (${edits.length})` : ''}`}</Button>
         </div>
       )}
       <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done.</p>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !shown.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
-        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} reload={reload} />)}</div>
+        <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} commit={commit} />)}</div>
       )}
     </div>
   );
