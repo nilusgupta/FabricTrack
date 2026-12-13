@@ -7,7 +7,8 @@ from typing import Optional, List, Dict, Any
 
 from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from bson import ObjectId
 
 from customer_scope import customer_scope, scoped
 
@@ -311,6 +312,144 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             "overdue_max": kw.get("overdue_max"),
             "include_closed": str(kw.get("include_closed") or "").lower() in ("1", "true", "yes"),
         }
+
+    # ---------- My Day Plan: commitments per customer ----------
+    class CommitItem(BaseModel):
+        customer_name: str
+        committed: int = Field(ge=0, le=500)
+
+    class CommitIn(BaseModel):
+        user_id: Optional[str] = None
+        items: List[CommitItem]
+
+    def _today():
+        return datetime.now(timezone.utc).date()
+
+    async def _done_counts(uid: str, d0, d1) -> Dict:
+        # (date, customer) -> stages completed by this user on that date
+        out: Dict = {}
+        async for e in db.enquiries.find({"stage_values": {"$exists": True}}, {"_id": 0, "customer_name": 1, "stage_values": 1}):
+            for raw in (e.get("stage_values") or {}).values():
+                if isinstance(raw, dict) and raw.get("value") and raw.get("updated_by") == uid:
+                    dt = _parse_date(raw.get("updated_at"))
+                    if dt and d0 <= dt <= d1:
+                        k = (dt.isoformat(), e.get("customer_name") or "")
+                        out[k] = out.get(k, 0) + 1
+        return out
+
+    async def _carry(uid: str, customer: str, day) -> int:
+        prev = await db.day_commitments.find_one({"user_id": uid, "customer_name": customer, "date": {"$lt": day.isoformat()}},
+                                                 {"_id": 0}, sort=[("date", -1)])
+        if not prev:
+            return 0
+        pd = _parse_date(prev["date"])
+        done = (await _done_counts(uid, pd, pd)).get((prev["date"], customer), 0)
+        return max(prev["committed"] + prev.get("carried_in", 0) - done, 0)
+
+    def _who(user, user_id):
+        if user_id and user_id != str(user["_id"]) and user.get("role") != "admin":
+            raise HTTPException(status_code=403, detail="You can only see your own day plan")
+        return user_id or str(user["_id"])
+
+    @router.get("/my-day")
+    async def my_day(request: Request, user_id: Optional[str] = None):
+        user = await get_current_user(request)
+        uid, today = _who(user, user_id), _today()
+        stages_sorted, dept_map, fabric_map, user_map = await _load_reference()
+        query = scoped({"$or": [{"status": "open"}, {"status": {"$exists": False}}, {"status": ""}]}, await customer_scope(db, user))
+        enqs = await db.enquiries.find(query, {"_id": 0, "id": 1, "enquiry_number": 1, "customer_name": 1, "fabric_type": 1, "style_no": 1, "po_no": 1,
+                                               "department": 1, "status": 1, "image_path": 1, "created_at": 1, "stage_values": 1}).to_list(20000)
+        names = {s["id"]: s.get("name", "") for s in stages_sorted}
+        groups: Dict[str, Dict] = {}
+        for r in _build_rows(enqs, stages_sorted, dept_map, fabric_map, user_map, today):
+            sid = r["current_stage_id"]
+            c = r["cells"].get(sid) if sid else None
+            if not c or uid not in c["assigned_ids"]:
+                continue
+            g = groups.setdefault(r["customer_name"] or "", {"customer_name": r["customer_name"] or "", "pending": 0, "late": 0, "enquiries": []})
+            g["pending"] += 1
+            late = _parse_date(c["eta"]) < today
+            g["late"] += 1 if late else 0
+            g["enquiries"].append({"enquiry_id": r["enquiry_id"], "enquiry_number": r["enquiry_number"], "stage_name": names.get(sid, ""),
+                                   "fabric_type": r["fabric_type"], "style_no": r["style_no"], "eta": c["eta"], "late": late})
+        saved = {c["customer_name"]: c async for c in db.day_commitments.find({"user_id": uid, "date": today.isoformat()}, {"_id": 0})}
+        done = await _done_counts(uid, today, today)
+        for cust in saved:
+            groups.setdefault(cust, {"customer_name": cust, "pending": 0, "late": 0, "enquiries": []})
+        out = []
+        for cust, g in groups.items():
+            c = saved.get(cust)
+            carried = c.get("carried_in", 0) if c else await _carry(uid, cust, today)
+            g["enquiries"].sort(key=lambda x: (x["eta"], x["enquiry_number"] or 0))
+            out.append({**g, "carried_in": carried, "committed": c["committed"] if c else None, "locked": bool(c),
+                        "target": (c["committed"] if c else 0) + carried, "done_today": done.get((today.isoformat(), cust), 0)})
+        out.sort(key=lambda x: (-x["late"], -x["pending"], x["customer_name"]))
+        return {"date": today.isoformat(), "user_id": uid, "user_name": user_map.get(uid, ""), "customers": out}
+
+    @router.post("/my-day")
+    async def commit_day(body: CommitIn, request: Request):
+        user = await get_current_user(request)
+        uid, today = _who(user, body.user_id), _today()
+        is_admin = user.get("role") == "admin"
+        names = await customer_scope(db, user)
+        u = await db.users.find_one({"_id": ObjectId(uid)}, {"name": 1}) if ObjectId.is_valid(uid) else None
+        if not u:
+            raise HTTPException(status_code=404, detail="User not found")
+        saved = []
+        for it in body.items:
+            cust = it.customer_name.strip()
+            if names is not None and cust not in names:
+                raise HTTPException(status_code=403, detail=f"{cust} is not assigned to you")
+            key = {"user_id": uid, "date": today.isoformat(), "customer_name": cust}
+            old = await db.day_commitments.find_one(key, {"_id": 0})
+            if old and not is_admin:
+                raise HTTPException(status_code=403, detail=f"Commitment for {cust} is already saved – only admin can change it")
+            carried = old.get("carried_in", 0) if old else await _carry(uid, cust, today)
+            doc = {**key, "user_name": u.get("name", ""), "committed": it.committed, "carried_in": carried,
+                   "created_at": old.get("created_at") if old else datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name", "")}
+            await db.day_commitments.replace_one(key, doc, upsert=True)
+            saved.append(cust)
+        return {"saved": saved}
+
+    @router.get("/commitments")
+    async def commitments_report(request: Request, date_from: Optional[str] = None, date_to: Optional[str] = None, user_id: Optional[str] = None):
+        user = await get_current_user(request)
+        today = _today()
+        d1 = _parse_date(date_to) or today
+        d0 = _parse_date(date_from) or (d1 - timedelta(days=27))
+        q: Dict[str, Any] = {"date": {"$gte": d0.isoformat(), "$lte": d1.isoformat()}}
+        if user.get("role") != "admin":
+            q["user_id"] = str(user["_id"])
+        elif user_id:
+            q["user_id"] = user_id
+        recs = await db.day_commitments.find(q, {"_id": 0}).sort("date", -1).to_list(20000)
+        done_by_user = {u: await _done_counts(u, d0, d1) for u in {r["user_id"] for r in recs}}
+        rows = []
+        for r in recs:
+            target = r["committed"] + r.get("carried_in", 0)
+            done = done_by_user[r["user_id"]].get((r["date"], r["customer_name"]), 0)
+            rows.append({**r, "target": target, "done": done, "fulfilled": min(done, target), "short": max(target - done, 0),
+                         "pct": round(100 * min(done, target) / target) if target else None})
+
+        def agg(key_fn, label):
+            g: Dict[str, Dict] = {}
+            for r in rows:
+                k = key_fn(r)
+                a = g.setdefault(k, {label: k, "days": set(), "committed": 0, "carried_in": 0, "target": 0, "done": 0, "fulfilled": 0})
+                a["days"].add(r["date"])
+                for f in ("committed", "carried_in", "target", "done", "fulfilled"):
+                    a[f] += r.get(f, 0)
+            out = []
+            for a in g.values():
+                a["days"] = len(a["days"])
+                a["pct"] = round(100 * a["fulfilled"] / a["target"]) if a["target"] else None
+                out.append(a)
+            return out
+        return {"date_from": d0.isoformat(), "date_to": d1.isoformat(), "rows": rows,
+                "by_person": sorted(agg(lambda r: r["user_name"], "person"), key=lambda x: (x["pct"] is None, x["pct"] or 0)),
+                "by_customer": sorted(agg(lambda r: r["customer_name"], "customer_name"), key=lambda x: -x["target"]),
+                "weekly": sorted(agg(lambda r: (_parse_date(r["date"]) - timedelta(days=_parse_date(r["date"]).weekday())).isoformat(), "week"),
+                                 key=lambda x: x["week"])}
 
     @router.get("/on-time")
     async def on_time_report(request: Request, date_from: Optional[str] = None, date_to: Optional[str] = None):

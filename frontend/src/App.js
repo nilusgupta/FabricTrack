@@ -6,6 +6,7 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import PoPage from './pages/PoPage';
+import MyDayPage from './pages/MyDayPage';
 import '@/App.css';
 
 // Lazy load heavy pages
@@ -70,6 +71,7 @@ function App() {
             <Route path="/users" element={<ProtectedRoute><UsersPage /></ProtectedRoute>} />
             <Route path="/planner" element={<ProtectedRoute><PlannerPage /></ProtectedRoute>} />
             <Route path="/planner-setup" element={<ProtectedRoute><PlannerSetupPage /></ProtectedRoute>} />
+            <Route path="/my-day" element={<ProtectedRoute><MyDayPage /></ProtectedRoute>} />
             <Route path="/po/:poNo" element={<ProtectedRoute><PoPage /></ProtectedRoute>} />
             <Route path="/reports" element={<ProtectedRoute><ReportsPage /></ProtectedRoute>} />
             <Route path="*" element={<Navigate to="/" replace />} />
