@@ -10,8 +10,8 @@ export const CustomerRow = ({ c, value, onChange, canEdit }) => {
   return (
     <div className="border-t border-zinc-100 first:border-0" data-testid={`myday-cust-${id}`}>
       <div className="flex flex-wrap items-center gap-3 px-3 py-2.5">
-        <button type="button" onClick={() => setOpen(o => !o)} className="flex items-center gap-1 min-w-0 flex-1 text-left" data-testid={`myday-toggle-${id}`}>
-          {open ? <ChevronDown className="w-4 h-4 text-zinc-400" /> : <ChevronRight className="w-4 h-4 text-zinc-400" />}
+        <button type="button" onClick={() => setOpen(o => !o)} className="flex items-center gap-1 min-w-[60%] sm:min-w-0 flex-1 text-left" data-testid={`myday-toggle-${id}`}>
+          {open ? <ChevronDown className="w-4 h-4 shrink-0 text-zinc-400" /> : <ChevronRight className="w-4 h-4 shrink-0 text-zinc-400" />}
           <span className="font-semibold text-zinc-900 truncate">{c.customer_name || '—'}</span>
         </button>
         <span className="text-xs tabular-nums text-zinc-600 w-20" data-testid={`myday-pending-${id}`}>{c.pending} pending</span>

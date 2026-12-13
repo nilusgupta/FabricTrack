@@ -322,8 +322,16 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         user_id: Optional[str] = None
         items: List[CommitItem]
 
+    IST = timezone(timedelta(hours=5, minutes=30))
+
     def _today():
-        return datetime.now(timezone.utc).date()
+        return datetime.now(IST).date()
+
+    def _ist_day(ts):
+        try:
+            return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(IST).date()
+        except (ValueError, TypeError):
+            return None
 
     async def _done_counts(uid: str, d0, d1) -> Dict:
         # (date, customer) -> stages completed by this user on that date
@@ -331,7 +339,7 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         async for e in db.enquiries.find({"stage_values": {"$exists": True}}, {"_id": 0, "customer_name": 1, "stage_values": 1}):
             for raw in (e.get("stage_values") or {}).values():
                 if isinstance(raw, dict) and raw.get("value") and raw.get("updated_by") == uid:
-                    dt = _parse_date(raw.get("updated_at"))
+                    dt = _ist_day(raw.get("updated_at"))
                     if dt and d0 <= dt <= d1:
                         k = (dt.isoformat(), e.get("customer_name") or "")
                         out[k] = out.get(k, 0) + 1
@@ -342,8 +350,10 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
                                                  {"_id": 0}, sort=[("date", -1)])
         if not prev:
             return 0
+        # Shortfall of the last commitment, less anything done for that customer on days since (skipped days count too).
         pd = _parse_date(prev["date"])
-        done = (await _done_counts(uid, pd, pd)).get((prev["date"], customer), 0)
+        counts = await _done_counts(uid, pd, day - timedelta(days=1))
+        done = sum(n for (dd, cust), n in counts.items() if cust == customer)
         return max(prev["committed"] + prev.get("carried_in", 0) - done, 0)
 
     def _who(user, user_id):
@@ -376,6 +386,9 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         done = await _done_counts(uid, today, today)
         for cust in saved:
             groups.setdefault(cust, {"customer_name": cust, "pending": 0, "late": 0, "enquiries": []})
+        for cust in await db.day_commitments.distinct("customer_name", {"user_id": uid, "date": {"$lt": today.isoformat()}}):
+            if cust not in groups and await _carry(uid, cust, today) > 0:
+                groups[cust] = {"customer_name": cust, "pending": 0, "late": 0, "enquiries": []}
         out = []
         for cust, g in groups.items():
             c = saved.get(cust)
@@ -395,8 +408,8 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         u = await db.users.find_one({"_id": ObjectId(uid)}, {"name": 1}) if ObjectId.is_valid(uid) else None
         if not u:
             raise HTTPException(status_code=404, detail="User not found")
-        saved = []
-        for it in body.items:
+        saved, todo = [], []
+        for it in body.items:  # validate everything before writing anything
             cust = it.customer_name.strip()
             if names is not None and cust not in names:
                 raise HTTPException(status_code=403, detail=f"{cust} is not assigned to you")
@@ -404,6 +417,8 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
             old = await db.day_commitments.find_one(key, {"_id": 0})
             if old and not is_admin:
                 raise HTTPException(status_code=403, detail=f"Commitment for {cust} is already saved – only admin can change it")
+            todo.append((it, cust, key, old))
+        for it, cust, key, old in todo:
             carried = old.get("carried_in", 0) if old else await _carry(uid, cust, today)
             doc = {**key, "user_name": u.get("name", ""), "committed": it.committed, "carried_in": carried,
                    "created_at": old.get("created_at") if old else datetime.now(timezone.utc).isoformat(), "updated_by": user.get("name", "")}
@@ -428,16 +443,19 @@ def build_router(db, get_current_user, get_cached) -> APIRouter:
         for r in recs:
             target = r["committed"] + r.get("carried_in", 0)
             done = done_by_user[r["user_id"]].get((r["date"], r["customer_name"]), 0)
-            rows.append({**r, "target": target, "done": done, "fulfilled": min(done, target), "short": max(target - done, 0),
-                         "pct": round(100 * min(done, target) / target) if target else None})
+            running = r["date"] == today.isoformat()
+            rows.append({**r, "target": target, "done": done, "fulfilled": min(done, target), "short": 0 if running else max(target - done, 0),
+                         "today": running, "pct": round(100 * min(done, target) / target) if target else None})
 
         def agg(key_fn, label):
             g: Dict[str, Dict] = {}
             for r in rows:
                 k = key_fn(r)
-                a = g.setdefault(k, {label: k, "days": set(), "committed": 0, "carried_in": 0, "target": 0, "done": 0, "fulfilled": 0})
+                a = g.setdefault(k, {label: k, "days": set(), "committed": 0, "carried_in": 0, "target": 0, "done": 0, "fulfilled": 0, "short": 0})
                 a["days"].add(r["date"])
-                for f in ("committed", "carried_in", "target", "done", "fulfilled"):
+                if r["today"]:
+                    continue  # today's numbers are still running; scored from tomorrow
+                for f in ("committed", "carried_in", "target", "done", "fulfilled", "short"):
                     a[f] += r.get(f, 0)
             out = []
             for a in g.values():

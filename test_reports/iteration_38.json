@@ -1,0 +1,41 @@
+{
+  "summary": "Tested My Day Plan (GET/POST /api/reports/stage-eta/my-day) and the Commitments report end to end, as admin and sales. Backend: 11 of 12 tests pass. Working: pending/late per customer, target = committed + carried_in, the 403 checks (another user's plan, a customer not assigned to sales, a sales user posting for another user), the 0-500 limit (422), the lock (a sales user's second save gets 403 'only admin can change it'), admin changing a sales user's commit, admin re-saving their own, done_today going up after a stage is completed via PUT, carry-forward from a day_commitments record seeded for yesterday, and the commitments rows/by_person/by_customer/weekly/scoping. UI: KPIs, customer rows, expand, input, confirm, commit, toast, locked value for sales, admin user selector, and the Commitments tab all work. Found 1 crash and 1 carry-forward bug.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/reports/stage-eta/my-day", "issue": "Carry-forward disappears when the user has nothing pending today for that customer. The groups are built only from customers with pending stages or a commit saved today, so a shortfall from yesterday (sales user: committed 2, done 0) does not show and never moves into the next day's target. The user asked for unmet numbers to carry into the next day. Test: test_03_sales_carry_visible_without_pending."},
+      {"endpoint": "_carry (stage_eta.py)", "issue": "The carry is worked out on the fly from the latest earlier record and is only saved when the user commits again. If the user skips a day, an old shortfall keeps coming back from a stale record, and the report never counts it for the skipped day. Today's commitment also shows as 'short' in the report while the day is still going, which pulls down fulfilled %."},
+      {"endpoint": "POST /api/reports/stage-eta/my-day", "issue": "Saves are not atomic. Items are written one by one, so if a later item gets 403 (locked or not assigned), the earlier items are already saved even though the response is an error."},
+      {"endpoint": "_today / _done_counts", "issue": "'Today' and done dates use UTC. For users in IST, commitments made between 00:00 and 05:30 land on the previous day. The Commitments report date defaults use the browser's local date, so the two can disagree."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MyDayPage commit()", "issue": "The whole page crashes ('Objects are not valid as a React child') when the backend returns 422. Reproduced as admin: type 600 into myday-input-<slug>, click Commit, accept the confirm. The cause is toast.error(e.response?.data?.detail), which gets the Pydantic error array. The input's max=500 is not enforced on commit. Fix: turn detail arrays into a string, and block values over 500 on the client.", "selector": "[data-testid='myday-commit-btn']", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Reports > Commitments", "issues": ["commit-from and commit-to use the browser's built-in date picker instead of the shadcn Calendar/Popover", "The By person / By customer tables have no Short or Fulfilled column (only Done)"]},
+      {"screen": "My Day (mobile 390px)", "issues": ["The customer name is cut to 'TEST...' and the chevron is squashed. The row needs to wrap onto its own line"]},
+      {"screen": "My Day / Commitments", "issues": ["Uses the browser's built-in select for myday-user/commit-user and window.confirm instead of the shadcn Select/AlertDialog"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration38_my_day_commitments.py", "/app/backend/tests/ui38_setup.py", "/app/test_reports/pytest/pytest_iter38.xml"],
+  "action_items": [
+    "HIGH: Fix the crash on 422 in MyDayPage (and anywhere else that passes e.response.data.detail to toast without checking its type). Also check the 0-500 range on the client.",
+    "Show customers that have a carry-forward (carried_in > 0) on My Day even when nothing is pending for them today. Consider saving or rolling the carry so a skipped day is not lost or re-counted.",
+    "Optional: make the multi-item commit atomic (check every item first, then write). Use one timezone for 'today' on the backend and the frontend.",
+    "Optional: switch the Commitments date inputs to the shadcn Calendar. Fix the mobile row layout."
+  ],
+  "critical_code_review_comments": [
+    "_done_counts scans every enquiry that has stage_values on every My Day request, and once per user in the commitments report. This will be O(N) slow; filter by updated_by/date in Mongo, or keep a completion log.",
+    "my_day calls _carry once per customer, and each call does another full scan through _done_counts (N+1 full scans).",
+    "Stages listed in a department hierarchy but missing from Stage Master (e.g. 6bf4f1a5718aa5ca07780733 in Sales) are skipped silently, so the 'next stage' jumps past them."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration38_my_day_commitments.py", "/app/backend/tests/ui38_setup.py"],
+  "success_rate": {"backend": "92% (11/12)", "frontend": "90% (all flows work; the 422 response crashes the page)"},
+  "seed_data_creation": "Temporary only: TEST_MD38/TEST_UI38 customers, enquiries, and day_commitments, including yesterday's records inserted straight into Mongo. All deleted by id/key; day_commitments count is back to 0. No real data was changed.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin's pending stages come from the Sales dept hierarchy (stage d52e… then 'test stage' 7d82…, both assigned to admin). Sales Tester has no assigned stages, so the sales commit flow in the UI cannot be reached naturally; the lock was checked through the API and through a commit admin made on sales' behalf. Run pytest with -p no:xdist (the tests depend on order). To check UI state, run `python ui38_setup.py`, then `python ui38_setup.py clean`."
+}

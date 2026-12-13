@@ -17,18 +17,21 @@ export default function MyDayPage() {
   useEffect(() => { if (isAdmin) api.get('/users').then(r => setUsers(r.data.filter(u => u.is_active !== false))).catch(() => {}); }, [isAdmin]);
   const load = useCallback(() => api.get('/reports/stage-eta/my-day', { params: { user_id: who || undefined } })
     .then(r => { setData(r.data); setVals(Object.fromEntries(r.data.customers.map(c => [c.customer_name, c.committed ?? '']))); })
-    .catch(e => toast.error(e.response?.data?.detail || 'Failed to load')), [who]);
+    .catch(e => toast.error(typeof e.response?.data?.detail === 'string' ? e.response.data.detail : 'Failed to load')), [who]);
   useEffect(() => { load(); }, [load]);
 
   const edits = (data?.customers || []).filter(c => (isAdmin || !c.locked) && vals[c.customer_name] !== '' && Number(vals[c.customer_name]) !== c.committed);
+  const errText = (e) => { const d = e.response?.data?.detail; return Array.isArray(d) ? d.map(x => x.msg).join(', ') : (typeof d === 'string' ? d : 'Failed'); };
   const commit = async () => {
+    const bad = edits.find(c => !Number.isInteger(Number(vals[c.customer_name])) || Number(vals[c.customer_name]) < 0 || Number(vals[c.customer_name]) > 500);
+    if (bad) { toast.error(`${bad.customer_name}: enter a whole number from 0 to 500`); return; }
     const total = edits.reduce((n, c) => n + Number(vals[c.customer_name] || 0), 0);
     if (!window.confirm(`Commit ${total} enquiries across ${edits.length} customer(s) for today? Once saved only admin can change it.`)) return;
     setBusy(true);
     try {
       await api.post('/reports/stage-eta/my-day', { user_id: who || undefined, items: edits.map(c => ({ customer_name: c.customer_name, committed: Number(vals[c.customer_name]) })) });
       toast.success('Today\'s commitment saved'); load();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Failed'); }
+    } catch (e) { toast.error(errText(e)); }
     finally { setBusy(false); }
   };
   const sum = (k) => (data?.customers || []).reduce((n, c) => n + (c[k] || 0), 0);

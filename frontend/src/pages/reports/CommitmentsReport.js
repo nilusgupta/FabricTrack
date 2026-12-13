@@ -13,11 +13,11 @@ const AggTable = ({ title, rows, labelKey, testId }) => (
   <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto" data-testid={testId}>
     <div className="px-3 py-2 text-sm font-semibold text-zinc-800">{title}</div>
     <table className="w-full text-xs">
-      <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide"><tr>{['', 'Fulfilled %', 'Days', 'Committed', 'Carried', 'Target', 'Done'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+      <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide"><tr>{['', 'Fulfilled %', 'Days', 'Committed', 'Carried', 'Target', 'Done', 'Short'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
       <tbody>
-        {!rows.length ? <tr><td colSpan={7} className={`${TD} text-zinc-400`}>No commitments in this period.</td></tr> : rows.map(r => (
+        {!rows.length ? <tr><td colSpan={8} className={`${TD} text-zinc-400`}>No commitments in this period.</td></tr> : rows.map(r => (
           <tr key={r[labelKey]}><td className={`${TD} font-medium text-zinc-800`}>{r[labelKey]}</td><td className={TD}><Pct p={r.pct} /></td>
-            <td className={TD}>{r.days}</td><td className={TD}>{r.committed}</td><td className={TD}>{r.carried_in}</td><td className={TD}>{r.target}</td><td className={TD}>{r.done}</td></tr>
+            <td className={TD}>{r.days}</td><td className={TD}>{r.committed}</td><td className={TD}>{r.carried_in}</td><td className={TD}>{r.target}</td><td className={TD}>{r.done}</td><td className={`${TD} ${r.short ? 'text-rose-600 font-semibold' : ''}`}>{r.short}</td></tr>
         ))}
       </tbody>
     </table>
@@ -28,7 +28,7 @@ export default function CommitmentsReport() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
   const [from, setFrom] = useState(new Date(Date.now() - 27 * 864e5).toLocaleDateString('en-CA'));
-  const [to, setTo] = useState(new Date().toLocaleDateString('en-CA'));
+  const [to, setTo] = useState(new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }));
   const [who, setWho] = useState('');
   const [users, setUsers] = useState([]);
   const [data, setData] = useState(null);
@@ -44,7 +44,7 @@ export default function CommitmentsReport() {
         <div><div className="text-[10px] uppercase tracking-wide text-zinc-500 mb-1">To</div><Input type="date" value={to} onChange={e => e.target.value && setTo(e.target.value)} className="h-9 w-40" data-testid="commit-to" /></div>
         {isAdmin && <select value={who} onChange={e => setWho(e.target.value)} className="h-9 border border-zinc-200 rounded-sm text-sm px-2 bg-white" data-testid="commit-user">
           <option value="">Everyone</option>{users.map(u => <option key={u._id} value={u._id}>{u.name}</option>)}</select>}
-        <p className="text-xs text-zinc-500 max-w-md">Target = committed + carried shortfall. Done = stages the person completed for that customer that day.</p>
+        <p className="text-xs text-zinc-500 max-w-md">Target = committed + carried shortfall. Done = stages the person completed for that customer that day. Today is shown as in progress and scored from tomorrow.</p>
       </div>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : (
         <>
@@ -77,7 +77,7 @@ export default function CommitmentsReport() {
               <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide"><tr>{['Date', 'Person', 'Customer', 'Committed', 'Carried', 'Target', 'Done', 'Fulfilled %'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
               <tbody>{data.rows.map(r => (
                 <tr key={`${r.date}-${r.user_id}-${r.customer_name}`}><td className={TD}>{fmtDay(r.date)}</td><td className={TD}>{r.user_name}</td><td className={TD}>{r.customer_name}</td>
-                  <td className={TD}>{r.committed}</td><td className={TD}>{r.carried_in}</td><td className={TD}>{r.target}</td><td className={TD}>{r.done}</td><td className={TD}><Pct p={r.pct} /></td></tr>
+                  <td className={TD}>{r.committed}</td><td className={TD}>{r.carried_in}</td><td className={TD}>{r.target}</td><td className={TD}>{r.done}</td><td className={TD}>{r.today ? <span className="text-zinc-500">in progress</span> : <Pct p={r.pct} />}</td></tr>
               ))}</tbody>
             </table>
           </div>
