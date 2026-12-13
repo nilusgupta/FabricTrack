@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react';
 import { fmtDay } from '../planner/plannerUtils';
 
-export const CustomerRow = ({ c, value, onChange, canEdit }) => {
+export const CustomerRow = ({ c, value, onChange, canEdit, returnTo = '/my-day' }) => {
   const [open, setOpen] = useState(false);
   const id = (c.customer_name || 'none').toLowerCase().replace(/\s+/g, '-');
   const pct = c.target ? Math.min(100, Math.round(100 * c.done_today / c.target)) : 0;
@@ -34,7 +34,7 @@ export const CustomerRow = ({ c, value, onChange, canEdit }) => {
         <ul className="px-9 pb-2 space-y-1">
           {c.enquiries.map(e => (
             <li key={e.enquiry_id} className="text-xs flex items-center gap-2">
-              <Link to={`/enquiries/${e.enquiry_id}?returnTo=${encodeURIComponent('/my-day')}`} className="font-semibold underline">#{e.enquiry_number}</Link>
+              <Link to={`/enquiries/${e.enquiry_id}?returnTo=${encodeURIComponent(returnTo)}`} className="font-semibold underline">#{e.enquiry_number}</Link>
               <span className="text-zinc-600 truncate">{e.stage_name} · {e.fabric_type}{e.style_no ? ` · ${e.style_no}` : ''}</span>
               <span className={`ml-auto tabular-nums ${e.late ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>due {fmtDay(e.eta)}</span>
             </li>

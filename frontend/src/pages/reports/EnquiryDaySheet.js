@@ -6,15 +6,22 @@ import { Input } from '../../components/ui/input';
 import { Button } from '../../components/ui/button';
 import { fmtDay } from '../planner/plannerUtils';
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
+import { CommitPanel } from '../myday/CommitPanel';
 
 const shift = (iso, n) => { const d = new Date(`${iso}T00:00:00`); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA'); };
+const slug = (s) => (s || 'none').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const byCustomer = (items) => {
+  const m = {};
+  items.forEach(it => { (m[it.customer_name || ''] = m[it.customer_name || ''] || []).push(it); });
+  return Object.entries(m).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+};
 const GROUPS = [['carried', 'Carried forward', 'text-rose-600'], ['due', 'Due this day', 'text-amber-700'], ['done', 'Done this day', 'text-emerald-700']];
 
 const Item = ({ it, kind, reload }) => (
   <li className="flex flex-wrap items-center gap-2 py-1.5 border-t border-zinc-100 first:border-0 text-xs">
     {it.image_path ? <EnquiryThumbnail imagePath={it.image_path} /> : <span className="w-8" />}
     <Link to={`/enquiries/${it.enquiry_id}?returnTo=${encodeURIComponent("/reports?tab=daysheet")}`} className="min-w-[55%] flex-1 truncate hover:underline" data-testid={`eds-item-${kind}-${it.enquiry_id}`}>
-      <b className="text-zinc-900">#{it.enquiry_number}</b> · {it.customer_name} · {it.fabric_type}{it.style_no ? ` · ${it.style_no}` : ''}
+      <b className="text-zinc-900">#{it.enquiry_number}</b> · {it.fabric_type}{it.style_no ? ` · ${it.style_no}` : ''}
     </Link>
     <span className={`shrink-0 tabular-nums ${kind === 'carried' ? 'text-rose-600 font-semibold' : 'text-zinc-500'}`}>
       {kind === 'carried' ? `due ${fmtDay(it.eta)} · ${it.days_overdue}d late` : kind === 'done' ? (it.days_late ? `${it.days_late}d late` : 'on time') : it.department}
@@ -32,7 +39,12 @@ const StageCard = ({ g, reload }) => (
     {GROUPS.map(([k, l, cls]) => g[k].length > 0 && (
       <div key={k} className="mt-2" data-testid={`eds-${k}-${g.stage_id}`}>
         <div className={`text-[10px] font-semibold uppercase tracking-wide ${cls}`}>{l} ({g[k].length})</div>
-        <ul>{g[k].map(it => <Item key={`${k}-${it.enquiry_id}`} it={it} kind={k} reload={reload} />)}</ul>
+        {byCustomer(g[k]).map(([cust, items]) => (
+          <div key={cust} className="mt-1" data-testid={`eds-cust-${k}-${g.stage_id}-${slug(cust)}`}>
+            <div className="flex items-center justify-between bg-zinc-50 px-2 py-1 text-[11px] font-semibold text-zinc-700"><span className="truncate">{cust || '—'}</span><span className="tabular-nums text-zinc-500">{items.length}</span></div>
+            <ul className="pl-2">{items.map(it => <Item key={`${k}-${it.enquiry_id}`} it={it} kind={k} reload={reload} />)}</ul>
+          </div>
+        ))}
       </div>
     ))}
   </div>
@@ -81,6 +93,12 @@ export default function EnquiryDaySheet({ departments, stages = [] }) {
           );
         })}
       </div>
+      {day === new Date().toLocaleDateString('en-CA') && (
+        <div className="space-y-2 print:hidden" data-testid="eds-commit-section">
+          <h3 className="text-sm font-semibold text-zinc-900">My commitments for today <span className="font-normal text-zinc-500">— customer-wise, enquiries waiting on your stages</span></h3>
+          <CommitPanel returnTo="/reports?tab=daysheet" />
+        </div>
+      )}
       <p className="text-xs text-zinc-500 print:hidden">Each open enquiry appears at its current stage. Stages not done by their date stay on the sheet every day until done.</p>
       {!data ? <p className="text-sm text-zinc-400">Loading…</p> : !shown.length ? <p className="text-sm text-zinc-400" data-testid="eds-empty">Nothing due or pending for this day.</p> : (
         <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-3">{shown.map(g => <StageCard key={g.stage_id} g={g} reload={reload} />)}</div>

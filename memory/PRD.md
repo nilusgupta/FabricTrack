@@ -310,3 +310,6 @@
 - 2026-12-12: Promised stage dates REMOVED everywhere (endpoint, Day sheet/enquiry boxes, dashboard reminder, On-time promise column); saved promises deleted on startup (idempotent). Targets = lead-time planned dates.
 - 2026-12-13: My Day Plan page (/my-day): pending enquiries on user's current stages grouped by customer; commit a number per customer per day (locked after save, admin can edit); shortfall carries into next commitment. Reports → Commitments (committed/carried/target/done, fulfilled %, by person, by customer, weekly, day-by-day). APIs /api/reports/stage-eta/my-day (GET/POST), /commitments. Collection day_commitments.
 - 2026-12-13 fixes: commitments use IST day; carry shows even with nothing pending and nets work done on skipped days; atomic save; today's rows 'in progress' (not scored); error toast safe; Short column.
+
+## 2026-12-13
+- Enquiry Day sheet: each stage card is now grouped by customer (count per customer); "My commitments for today" panel (customer-wise commit, locked, carry-forward) shown at top of Day sheet when viewing today. Shared CommitPanel used by My Day Plan page too.
