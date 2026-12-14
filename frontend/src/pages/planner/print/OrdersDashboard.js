@@ -6,9 +6,9 @@ import { OrderStatus, StageProgress, OrderEta } from './DesignsTab';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
-export default function OrdersDashboard({ refreshKey }) {
+export default function OrdersDashboard({ refreshKey, team }) {
   const [rows, setRows] = useState(null);
-  useEffect(() => { api.get('/pp/designs', { params: { status: 'Open' } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [refreshKey]);
+  useEffect(() => { api.get('/pp/designs', { params: { status: 'Open', team: team || undefined } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [refreshKey, team]);
   if (!rows) return <p className="text-sm text-zinc-400" data-testid="orders-dashboard-loading">Loading orders…</p>;
   const week = addDays(7);
   const late = rows.filter(d => d.is_late);

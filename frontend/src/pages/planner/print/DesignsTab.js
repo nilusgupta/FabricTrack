@@ -31,7 +31,7 @@ export const OrderEta = ({ d }) => (
   </span>
 );
 
-export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
+export default function DesignsTab({ machines = [], refreshKey, onChanged, team }) {
   const [rows, setRows] = useState([]);
   const [status, setStatus] = useState('Open');
   const [search, setSearch] = useState('');
@@ -41,10 +41,10 @@ export default function DesignsTab({ machines = [], refreshKey, onChanged }) {
   const load = useCallback(async () => {
     const id = ++reqId.current;
     try {
-      const r = await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined } });
+      const r = await api.get('/pp/designs', { params: { status: status || undefined, search: search || undefined, team: team || undefined } });
       if (id === reqId.current) setRows(r.data);
     } catch { if (id === reqId.current) setRows([]); }
-  }, [status, search]);
+  }, [status, search, team]);
   useEffect(() => { const t = setTimeout(load, 200); return () => clearTimeout(t); }, [load, refreshKey]);
   const total = rows.reduce((t, d) => t + (d.order_meters || 0), 0);
 

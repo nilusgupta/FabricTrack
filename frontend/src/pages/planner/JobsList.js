@@ -20,7 +20,7 @@ const Progress = ({ done, total }) => (
   </div>
 );
 
-export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
+export default function JobsList({ machines, isAdmin, refreshKey, onChanged, team }) {
   const [jobs, setJobs] = useState([]);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
@@ -29,9 +29,9 @@ export default function JobsList({ machines, isAdmin, refreshKey, onChanged }) {
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await api.get('/ppt/jobs', { params: { status: status || undefined, search: search || undefined } });
+    const r = await api.get('/ppt/jobs', { params: { status: status || undefined, search: search || undefined, team: team || undefined } });
     setJobs(r.data);
-  }, [status, search]);
+  }, [status, search, team]);
   useEffect(() => { const t = setTimeout(load, 250); return () => clearTimeout(t); }, [load, refreshKey]);
 
   const openJob = jobs.find(j => j.id === openId) || null;

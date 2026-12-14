@@ -42,7 +42,7 @@ const MachineBlock = ({ m, onOpen }) => {
   );
 };
 
-export default function DailyPlan({ machines, refreshKey, onChanged }) {
+export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
   const [day, setDay] = useState(todayISO());
   const [data, setData] = useState([]);
   const [open, setOpen] = useState(null);
@@ -50,14 +50,14 @@ export default function DailyPlan({ machines, refreshKey, onChanged }) {
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
-    const res = await api.get('/ppt/daily', { params: { day } });
+    const res = await api.get('/ppt/daily', { params: { day, team: team || undefined } });
     if (id === reqId.current) setData(res.data);
-  }, [day]);
+  }, [day, team]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
   const exportXlsx = async () => {
     try {
-      const res = await api.get('/ppt/daily/export', { params: { day }, responseType: 'blob' });
+      const res = await api.get('/ppt/daily/export', { params: { day, team: team || undefined }, responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url; a.download = `print-plan-${day}.xlsx`; a.click();

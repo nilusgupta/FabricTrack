@@ -8,7 +8,7 @@ import { OpDialog } from './OpDialog';
 import { addDays, fmtDay, fmtDow, isoWeekday, todayISO } from './plannerUtils';
 import { toast } from 'sonner';
 
-export default function PlanBoard({ machines, refreshKey, onChanged }) {
+export default function PlanBoard({ machines, refreshKey, onChanged, team }) {
   const [start, setStart] = useState(todayISO());
   const [days, setDays] = useState(14);
   const [data, setData] = useState(null);
@@ -17,9 +17,9 @@ export default function PlanBoard({ machines, refreshKey, onChanged }) {
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
-    const res = await api.get('/ppt/board', { params: { start, days } });
+    const res = await api.get('/ppt/board', { params: { start, days, team: team || undefined } });
     if (id === reqId.current) setData(res.data);
-  }, [start, days]);
+  }, [start, days, team]);
 
   useEffect(() => { load(); }, [load, refreshKey]);
 

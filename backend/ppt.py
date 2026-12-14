@@ -362,10 +362,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     # ---------- jobs ----------
     @router.get("/jobs")
-    async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None, enquiry_id: Optional[str] = None):
+    async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None, enquiry_id: Optional[str] = None, team: Optional[str] = None):
         user = await get_current_user(request)
         q = {"enquiry_id": enquiry_id} if enquiry_id else {}
-        scoped(q, await customer_scope(db, user))
+        scoped(q, await customer_scope(db, user, team))
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}, {"lot_no": rx}]
@@ -909,8 +909,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return items
 
     @router.get("/board")
-    async def board(request: Request, start: str = Query(...), days: int = Query(14, ge=1, le=62)):
-        names = await customer_scope(db, await get_current_user(request))
+    async def board(request: Request, start: str = Query(...), days: int = Query(14, ge=1, le=62), team: Optional[str] = None):
+        names = await customer_scope(db, await get_current_user(request), team)
         d0 = _d(start)
         d1 = d0 + timedelta(days=days - 1)
         machines = await _machines(active_only=True)
@@ -939,12 +939,12 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return [m for m in by_m.values() if m["is_active"] or m["items"]]
 
     @router.get("/daily")
-    async def daily(request: Request, day: str = Query(...)):
-        return await _daily(day, await customer_scope(db, await get_current_user(request)))
+    async def daily(request: Request, day: str = Query(...), team: Optional[str] = None):
+        return await _daily(day, await customer_scope(db, await get_current_user(request), team))
 
     @router.get("/daily/export")
-    async def daily_export(request: Request, day: str = Query(...)):
-        names = await customer_scope(db, await get_current_user(request))
+    async def daily_export(request: Request, day: str = Query(...), team: Optional[str] = None):
+        names = await customer_scope(db, await get_current_user(request), team)
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
         data = await _daily(day, names)

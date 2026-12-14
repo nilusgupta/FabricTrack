@@ -390,8 +390,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     # ---------- designs ----------
     @router.get("/designs")
     async def list_designs(request: Request, lot_id: Optional[str] = None, status: Optional[str] = None, search: Optional[str] = None,
-                           for_line: bool = False, enquiry_id: Optional[str] = None):
-        names = await customer_scope(db, await get_current_user(request))
+                           for_line: bool = False, enquiry_id: Optional[str] = None, team: Optional[str] = None):
+        names = await customer_scope(db, await get_current_user(request), team)
         views = await design_views(include_unassigned=True)
         if names is not None:
             views = [v for v in views if v.get("party") in names]
