@@ -28,7 +28,7 @@ deactivate
 
 echo ">> Building frontend"
 cd "$APP_DIR/frontend"
-yarn install --frozen-lockfile
+yarn install --network-timeout 600000
 yarn build
 
 echo ">> Restarting services"
