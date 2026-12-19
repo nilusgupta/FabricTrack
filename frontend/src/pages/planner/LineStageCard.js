@@ -1,7 +1,7 @@
 import React from 'react';
 import { fmtDay } from './plannerUtils';
 
-export const GROUPS = [['late', 'Late', 'text-rose-600'], ['today', 'Running today', 'text-amber-700'], ['upcoming', 'Upcoming', 'text-sky-700'], ['done', 'Done this day', 'text-emerald-700']];
+export const GROUPS = [['late', 'Late', 'text-rose-600'], ['today', 'Running today', 'text-amber-700'], ['upcoming', 'Upcoming', 'text-sky-700']];
 
 const Row = ({ it }) => (
   <li className="flex items-center justify-between gap-2 text-xs py-1 border-t border-zinc-100 first:border-0">

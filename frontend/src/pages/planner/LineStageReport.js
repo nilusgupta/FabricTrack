@@ -4,6 +4,7 @@ import { Input } from '../../components/ui/input';
 import { fmtDay } from './plannerUtils';
 import { LineStageCard } from './LineStageCard';
 import { WhatsAppButton, waText } from './WhatsAppButton';
+import { PdfShareButton } from './LineStagePdf';
 
 export default function LineStageReport() {
   const [day, setDay] = useState(new Date().toLocaleDateString('en-CA'));
@@ -49,7 +50,10 @@ export default function LineStageReport() {
             <div key={user._id} className="space-y-2 max-w-5xl" data-testid={`line-report-person-${user._id}`}>
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold text-zinc-900">{user.name} <span className="text-xs font-normal text-zinc-500">· {stages.length} line stage(s)</span></h3>
-                <WhatsAppButton phone={user.whatsapp} text={waText(user.name, data.date, stages)} testId={`line-report-wa-${user._id}`} />
+                <div className="flex gap-2">
+                  <PdfShareButton name={user.name} day={data.date} stages={stages} testId={`line-report-pdf-${user._id}`} />
+                  <WhatsAppButton phone={user.whatsapp} text={waText(user.name, data.date, stages)} testId={`line-report-wa-${user._id}`} label="Send as text" />
+                </div>
               </div>
               <div className="grid gap-3 lg:grid-cols-2">{stages.map(m => <LineStageCard key={m.machine_id} stage={m} />)}</div>
             </div>
