@@ -47,7 +47,11 @@ class SettingsIn(BaseModel):
     day_start: str = Field(pattern=r"^\d{2}:\d{2}$")
     fabric_change_min: float = Field(ge=0)
     party_change_min: float = Field(ge=0)
-    teams: List[TeamIn] = Field(min_length=2, max_length=2)
+    teams: List[TeamIn] = Field(max_length=50)
+
+
+class TeamName(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
 
 
 class LotIn(BaseModel):
@@ -274,7 +278,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         await require_admin(request)
         data = body.model_dump()
         data["teams"] = [{"name": t.name.strip() or f"Team {i + 1}", "share": t.share} for i, t in enumerate(body.teams)]
-        if data["teams"][0]["name"] == data["teams"][1]["name"]:
+        if len({t["name"].lower() for t in data["teams"]}) != len(data["teams"]):
             raise HTTPException(status_code=400, detail="Team names must be different")
         old = await settings()
         await db.pp_settings.update_one({"_id": "main"}, {"$set": data}, upsert=True)
@@ -286,6 +290,56 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         async for m in db.ppt_machines.find({"speed_m_min": {"$gt": 0}}, {"_id": 0}):
             await db.ppt_machines.update_one({"id": m["id"]}, {"$set": {"daily_capacity": speed_capacity(data, m["speed_m_min"], m.get("ends", 1))}})
         return await settings()
+
+    # ---------- team master (stored in settings.teams) ----------
+    async def _save_teams(names):
+        share = round(1 / len(names), 4) if names else 0
+        await db.pp_settings.update_one({"_id": "main"}, {"$set": {"teams": [{"name": n, "share": share} for n in names]}}, upsert=True)
+
+    async def _team_names():
+        return [t["name"] for t in (await settings())["teams"]]
+
+    def _clean(body):
+        n = " ".join(body.name.split())
+        if not n:
+            raise HTTPException(status_code=400, detail="Team name is required")
+        return n
+
+    @router.get("/team-master")
+    async def list_teams(request: Request):
+        await get_current_user(request)
+        return [{"name": n, "customers": await db.customers.count_documents({"team": n})} for n in await _team_names()]
+
+    @router.post("/team-master")
+    async def add_team(body: TeamName, request: Request):
+        await require_admin(request)
+        n, names = _clean(body), await _team_names()
+        if n.lower() in (x.lower() for x in names):
+            raise HTTPException(status_code=400, detail="Team already exists")
+        await _save_teams(names + [n])
+        return {"name": n}
+
+    @router.put("/team-master/{name}")
+    async def rename_team(name: str, body: TeamName, request: Request):
+        await require_admin(request)
+        n, names = _clean(body), await _team_names()
+        if name not in names:
+            raise HTTPException(status_code=404, detail="Team not found")
+        if n != name and n.lower() in (x.lower() for x in names if x != name):
+            raise HTTPException(status_code=400, detail="Team already exists")
+        await _save_teams([n if x == name else x for x in names])
+        await db.customers.update_many({"team": name}, {"$set": {"team": n}})
+        return {"name": n}
+
+    @router.delete("/team-master/{name}")
+    async def delete_team(name: str, request: Request):
+        await require_admin(request)
+        names = await _team_names()
+        if name not in names:
+            raise HTTPException(status_code=404, detail="Team not found")
+        await _save_teams([x for x in names if x != name])
+        r = await db.customers.update_many({"team": name}, {"$set": {"team": ""}})
+        return {"deleted": name, "customers_cleared": r.modified_count}
 
     # ---------- lots ----------
     @router.get("/lots")

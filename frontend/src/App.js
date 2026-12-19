@@ -5,6 +5,7 @@ import { Toaster } from './components/ui/sonner';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
+import TeamMasterPage from './pages/TeamMasterPage';
 import PoPage from './pages/PoPage';
 import '@/App.css';
 
@@ -67,6 +68,7 @@ function App() {
             <Route path="/departments" element={<ProtectedRoute><DepartmentMasterPage /></ProtectedRoute>} />
             <Route path="/customers" element={<ProtectedRoute><CustomerMasterPage /></ProtectedRoute>} />
             <Route path="/fabric-types" element={<ProtectedRoute><FabricTypeMasterPage /></ProtectedRoute>} />
+            <Route path="/teams" element={<ProtectedRoute><TeamMasterPage /></ProtectedRoute>} />
             <Route path="/users" element={<ProtectedRoute><UsersPage /></ProtectedRoute>} />
             <Route path="/planner" element={<ProtectedRoute><PlannerPage /></ProtectedRoute>} />
             <Route path="/planner-setup" element={<ProtectedRoute><PlannerSetupPage /></ProtectedRoute>} />

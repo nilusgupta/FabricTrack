@@ -21,7 +21,8 @@ import {
   Check,
   Fingerprint,
   CalendarRange,
-  Settings2
+  Settings2,
+  UsersRound
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -32,6 +33,7 @@ const NAV_ITEMS = [
   { path: '/stages', label: 'Stage Master', icon: Layers, adminOnly: true },
   { path: '/departments', label: 'Departments', icon: Building2, adminOnly: true },
   { path: '/customers', label: 'Customers', icon: UserCircle, adminOnly: true },
+  { path: '/teams', label: 'Team Master', icon: UsersRound, adminOnly: true },
   { path: '/fabric-types', label: 'Fabric Types', icon: Shirt, adminOnly: true },
   { path: '/users', label: 'Users', icon: Users, adminOnly: true },
   { path: '/reports', label: 'Reports', icon: BarChart3 },

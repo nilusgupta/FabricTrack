@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
-import { ChevronLeft, ChevronRight, Download, Printer } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, Printer, Search } from 'lucide-react';
 import { StatusPill } from './StatusPill';
 import { OpDialog } from './OpDialog';
 import { addDays, fmtDay, loadTone, todayISO } from './plannerUtils';
@@ -46,6 +46,10 @@ export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
   const [day, setDay] = useState(todayISO());
   const [data, setData] = useState([]);
   const [open, setOpen] = useState(null);
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase().replace(/^#/, '');
+  const match = (it) => [it.job_no, it.design_no, it.lot_no, it.customer_name, it.fabric_type, it.enquiry_number].some(v => String(v ?? '').toLowerCase().includes(needle));
+  const shown = needle ? data.map(m => ({ ...m, items: m.items.filter(match) })).filter(m => m.items.length) : data;
 
   const reqId = useRef(0);
   const load = useCallback(async () => {
@@ -72,13 +76,17 @@ export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
         <Input type="date" value={day} onChange={e => e.target.value && setDay(e.target.value)} className="w-40 h-9" data-testid="daily-date" />
         <Button variant="outline" size="icon" className="rounded-sm h-9 w-9" onClick={() => setDay(addDays(day, 1))} data-testid="daily-next"><ChevronRight className="w-4 h-4" /></Button>
         <span className="text-sm font-semibold text-zinc-700 ml-1">{fmtDay(day)}</span>
+        <div className="relative">
+          <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-zinc-400" />
+          <Input placeholder="Search job, enquiry #, design, lot, customer…" value={q} onChange={e => setQ(e.target.value)} className="pl-8 h-9 w-72" data-testid="daily-search" />
+        </div>
         <div className="ml-auto flex gap-2">
-          <Button variant="outline" size="sm" className="rounded-sm" onClick={() => printDailyPlan(day, data)} data-testid="daily-print-btn"><Printer className="w-4 h-4 mr-1.5" /> Print</Button>
+          <Button variant="outline" size="sm" className="rounded-sm" onClick={() => printDailyPlan(day, shown)} data-testid="daily-print-btn"><Printer className="w-4 h-4 mr-1.5" /> Print</Button>
           <Button size="sm" className="rounded-sm" onClick={exportXlsx} data-testid="daily-export-btn"><Download className="w-4 h-4 mr-1.5" /> Excel</Button>
         </div>
       </div>
-      <div className="grid gap-3 lg:grid-cols-2">{data.map(m => <MachineBlock key={m.id} m={m} onOpen={setOpen} />)}</div>
-      {data.length === 0 && <div className="py-16 text-center text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-sm">No machines yet.</div>}
+      <div className="grid gap-3 lg:grid-cols-2">{shown.map(m => <MachineBlock key={m.id} m={m} onOpen={setOpen} />)}</div>
+      {shown.length === 0 && <div className="py-16 text-center text-sm text-zinc-500 border border-dashed border-zinc-300 rounded-sm" data-testid="daily-empty">{needle ? 'No jobs match your search.' : 'No machines yet.'}</div>}
       <OpDialog item={open} machines={machines} onClose={() => setOpen(null)} onSaved={() => { load(); onChanged(); }} />
     </div>
   );
