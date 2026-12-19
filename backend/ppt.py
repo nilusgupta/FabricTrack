@@ -891,6 +891,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         f, t = d_from.isoformat(), d_to.isoformat()
         items = []
         q = scoped({"ops.planned.date": {"$gte": f, "$lte": t}}, names)
+        teams = {c["name"]: c.get("team", "") async for c in db.customers.find({}, {"_id": 0, "name": 1, "team": 1})}
         for job in await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).to_list(5000)):
             for op in job["ops"]:
                 for p in op.get("planned", []):
@@ -900,6 +901,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                             "customer_name": job.get("customer_name", ""), "fabric_type": job.get("fabric_type", ""),
                             "colourways": job.get("colourways", ""), "priority": job.get("priority", "normal"),
                             "lot_no": job.get("lot_no", ""), "enquiry_number": job.get("enquiry_number", ""),
+                            "team": teams.get(job.get("customer_name", ""), ""),
                             "image_path": job.get("image_path", ""), "job_metres": job["metres"],
                             "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
                             "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],
@@ -954,7 +956,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         ws.append([f"Daily Print Plan — {day}"])
         ws["A1"].font = Font(bold=True, size=14)
         ws.append([])
-        headers = ["Machine", "Process", "Job No", "Design No", "Customer", "Fabric", "Colourways",
+        headers = ["Machine", "Process", "Job No", "Design No", "Customer", "Team", "Fabric", "Colourways",
                    "Stage", "Planned m", "Actual m", "Status", "Due", "Remarks"]
         for m in data:
             ws.append([f"{m['name']}  ({m['load']} / {m['daily_capacity']} m)"])
@@ -964,7 +966,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 c.font = Font(bold=True)
                 c.fill = PatternFill("solid", fgColor="E4E4E7")
             for it in m["items"]:
-                ws.append([m["name"], m.get("process", ""), it["job_no"], it["design_no"], it["customer_name"],
+                ws.append([m["name"], m.get("process", ""), it["job_no"], it["design_no"], it["customer_name"], it.get("team", ""),
                            it["fabric_type"], it["colourways"], f"{it['seq'] + 1}/{it['total_ops']}", it["metres"],
                            it["actual_metres"] or "", it["status"].replace("_", " "), it["due_date"], it["remarks"]])
             if not m["items"]:
