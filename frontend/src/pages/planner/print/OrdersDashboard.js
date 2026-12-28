@@ -4,6 +4,7 @@ import api from '../../../lib/api';
 import { Kpi, TH, TD, n0, dday } from './ui';
 import { OrderStatus, StageProgress, OrderEta } from './DesignsTab';
 import { TeamLateSummary } from './TeamLateSummary';
+import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -42,7 +43,7 @@ export default function OrdersDashboard({ refreshKey, team }) {
                 {watch.map(d => (
                   <tr key={d.id} className="border-t border-zinc-100" data-testid={`dashboard-order-${d.id}`}>
                     <td className={`${TD} whitespace-nowrap font-semibold`}>{dday(d.delivery_date)}</td>
-                    <td className={`${TD} font-semibold`}>{d.enquiry_id ? <Link to={`/enquiries/${d.enquiry_id}`} className="hover:underline">{d.design_no}</Link> : d.design_no}{d.colourway ? ` · ${d.colourway}` : ''}</td>
+                    <td className={`${TD} font-semibold`}><div className="flex items-center gap-2">{d.image_path && <span className="shrink-0" data-testid={`dashboard-thumb-${d.id}`}><EnquiryThumbnail imagePath={d.image_path} /></span>}<span>{d.enquiry_id ? <Link to={`/enquiries/${d.enquiry_id}`} className="hover:underline">{d.design_no}</Link> : d.design_no}{d.colourway ? ` · ${d.colourway}` : ''}</span></div></td>
                     <td className={TD}>{d.party || '—'}</td><td className={TD}>{d.team || '—'}</td><td className={`${TD} tabular-nums`}>{n0(d.order_meters)}</td><td className={TD}>{d.po_no || '—'}</td>
                     <td className={`${TD} font-mono`}>{d.line_job_id ? <Link to={`/planner?tab=jobs&job=${d.line_job_id}`} className="hover:underline">{d.line_job_no}</Link> : '—'}</td>
                     <td className={TD}><StageProgress d={d} /></td><td className={TD}><OrderEta d={d} /></td><td className={TD}><OrderStatus d={d} /></td>

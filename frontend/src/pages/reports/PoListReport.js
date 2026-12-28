@@ -20,12 +20,16 @@ export default function PoListReport() {
   const [status, setStatus] = useState('open');
   const [rows, setRows] = useState(null);
   const [q, setQ] = useState('');
-  useEffect(() => { setRows(null); api.get('/pp/pos', { params: { status } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [status]);
+  const [team, setTeam] = useState(() => localStorage.getItem('ppt-team') || '');
+  const [teams, setTeams] = useState([]);
+  useEffect(() => { api.get('/pp/team-master').then(r => setTeams(r.data.map(t => t.name))).catch(() => {}); }, []);
+  const params = { status, team: team || undefined };
+  useEffect(() => { setRows(null); api.get('/pp/pos', { params: { status, team: team || undefined } }).then(r => setRows(r.data)).catch(() => setRows([])); }, [status, team]);
   const shown = (rows || []).filter(r => !q || `${r.po_no} ${r.customer_name} ${r.quality} ${r.enquiry_numbers.join(' ')}`.toLowerCase().includes(q.toLowerCase()));
   const late = (rows || []).filter(r => r.is_late).length;
   const download = async () => {
     try {
-      const res = await api.get('/pp/pos/export', { params: { status }, responseType: 'blob' });
+      const res = await api.get('/pp/pos/export', { params, responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
       const a = document.createElement('a'); a.href = url; a.download = `po-list-${status}.xlsx`; document.body.appendChild(a); a.click();
       setTimeout(() => { URL.revokeObjectURL(url); document.body.removeChild(a); }, 200);
@@ -39,6 +43,11 @@ export default function PoListReport() {
           <button key={k} type="button" onClick={() => setStatus(k)} data-testid={`po-list-filter-${k}`}
             className={`text-xs px-2.5 py-1 border rounded-sm transition-colors ${status === k ? 'bg-zinc-900 text-white border-zinc-900' : 'bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50'}`}>{l}</button>
         ))}
+        <select value={team} onChange={e => setTeam(e.target.value)} className={`h-8 border rounded-sm text-xs px-2 bg-white ${team ? 'border-zinc-900 font-semibold' : 'border-zinc-200'}`} data-testid="po-list-team">
+          <option value="">All teams</option>
+          {teams.map(t => <option key={t} value={t}>{t}</option>)}
+          <option value="__none__">No team</option>
+        </select>
         <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search PO, customer, quality, enquiry #" className="h-8 w-72" data-testid="po-list-search" />
         {rows && <span className="text-xs text-zinc-500 ml-auto" data-testid="po-list-count">{shown.length} PO(s){late ? ` · ${late} late` : ''}</span>}
         <Button size="sm" variant="outline" className="rounded-sm h-8" onClick={download} data-testid="po-list-excel-btn"><Download className="w-4 h-4 mr-1" /> Excel</Button>

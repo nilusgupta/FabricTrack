@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button';
 import { fmtDay } from './plannerUtils';
 import { GROUPS } from './LineStageCard';
 
-const waNumber = (p) => {
+export const waNumber = (p) => {
   const d = (p || '').replace(/\D/g, '').replace(/^0+/, '');
   return d.length === 10 ? `91${d}` : d;
 };

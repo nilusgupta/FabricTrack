@@ -657,7 +657,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         jobs += await db.ppt_jobs.find({"status": "completed", "ops.done_date": today.isoformat()}, {"_id": 0}).to_list(500)
         if names is not None:
             jobs = [j for j in jobs if j.get("customer_name") in names]
-        for j in jobs:
+        for j in await _fresh_images(jobs):
             for op in j["ops"]:
                 row = out.get(op["machine_id"])
                 if not row:
@@ -666,7 +666,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 item = {"job_id": j["id"], "job_no": j["job_no"], "design_no": j.get("design_no", ""), "customer_name": j.get("customer_name", ""),
                         "enquiry_number": j.get("enquiry_number", ""), "metres": j["metres"], "status": op["status"],
                         "start": dates[0] if dates else "", "end": dates[-1] if dates else "", "done_date": op.get("done_date", ""),
-                        "due_date": j.get("due_date", "")}
+                        "due_date": j.get("due_date", ""), "image_path": j.get("image_path", "")}
                 if op["status"] == "done":
                     if op.get("done_date") == today.isoformat():
                         row["done"].append(item)

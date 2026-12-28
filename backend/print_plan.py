@@ -778,15 +778,15 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         return sorted(out, key=lambda r: (r["delivery_date"] or "9999", r["po_no"]))
 
     @router.get("/pos")
-    async def po_list(request: Request, status: str = "open"):
+    async def po_list(request: Request, status: str = "open", team: Optional[str] = None):
         # One row per PO: delivery vs overall ETA from its line jobs.
-        names = await customer_scope(db, await get_current_user(request))
+        names = await customer_scope(db, await get_current_user(request), team)
         rows = await _po_rows(status)
         return rows if names is None else [r for r in rows if r["customer_name"] in names]
 
     @router.get("/pos/export")
-    async def po_list_export(request: Request, status: str = "open"):
-        names = await customer_scope(db, await get_current_user(request))
+    async def po_list_export(request: Request, status: str = "open", team: Optional[str] = None):
+        names = await customer_scope(db, await get_current_user(request), team)
         import io
         from fastapi.responses import StreamingResponse
         from openpyxl import Workbook

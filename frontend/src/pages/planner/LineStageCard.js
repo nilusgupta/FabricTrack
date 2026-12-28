@@ -1,11 +1,12 @@
 import React from 'react';
 import { fmtDay } from './plannerUtils';
+import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 
 export const GROUPS = [['late', 'Late', 'text-rose-600'], ['today', 'Running today', 'text-amber-700'], ['upcoming', 'Upcoming', 'text-sky-700']];
 
 const Row = ({ it }) => (
   <li className="flex items-center justify-between gap-2 text-xs py-1 border-t border-zinc-100 first:border-0">
-    <span className="min-w-0 truncate">{it.enquiry_number ? <b className="text-zinc-900">#{it.enquiry_number} · </b> : ''}<b>{it.job_no}</b> · {it.design_no} · {it.customer_name || '—'}</span>
+    <span className="min-w-0 truncate flex items-center gap-2">{it.image_path && <span className="shrink-0" data-testid={`line-report-thumb-${it.job_id}`}><EnquiryThumbnail imagePath={it.image_path} /></span>}<span className="truncate">{it.enquiry_number ? <b className="text-zinc-900">#{it.enquiry_number} · </b> : ''}<b>{it.job_no}</b> · {it.design_no} · {it.customer_name || '—'}</span></span>
     <span className="shrink-0 text-zinc-500 tabular-nums">{it.metres} m · {it.done_date ? `done ${fmtDay(it.done_date)}` : `${fmtDay(it.start)}${it.end !== it.start ? `–${fmtDay(it.end)}` : ''}`}</span>
   </li>
 );

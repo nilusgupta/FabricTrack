@@ -34,7 +34,7 @@ export const buildLineStagePdf = (name, day, stages) => {
   return doc;
 };
 
-export const PdfShareButton = ({ name, day, stages, testId }) => {
+export const PdfShareButton = ({ name, day, stages, testId, phone }) => {
   const [busy, setBusy] = useState(false);
   const share = async () => {
     setBusy(true);
@@ -42,11 +42,14 @@ export const PdfShareButton = ({ name, day, stages, testId }) => {
       const fileName = `Line-stages-${name.replace(/[^a-z0-9]+/gi, '-')}-${day}.pdf`;
       const doc = buildLineStagePdf(name, day, stages);
       const file = new File([doc.output('blob')], fileName, { type: 'application/pdf' });
-      if (navigator.canShare?.({ files: [file] })) {
+      // Desktop share sheets (Mac/Windows) don't list WhatsApp, so only use them on phones.
+      const mobile = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (mobile && navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: fileName, text: `Line stage report – ${fmtDay(day)} – ${name}` });
       } else {
         doc.save(fileName);
-        toast.success('PDF downloaded – attach it in WhatsApp');
+        window.open(`https://web.whatsapp.com/${phone ? `send?phone=${phone}` : ''}`, '_blank', 'noopener');
+        toast.success('PDF downloaded – drag it into the WhatsApp chat that just opened', { duration: 8000 });
       }
     } catch (e) {
       if (e?.name !== 'AbortError') toast.error('Could not create the PDF');
@@ -54,7 +57,7 @@ export const PdfShareButton = ({ name, day, stages, testId }) => {
   };
   return (
     <Button size="sm" variant="outline" className="rounded-sm text-emerald-700 border-emerald-200 hover:bg-emerald-50" disabled={busy} onClick={share} data-testid={testId}
-      title="On phone: opens the share sheet – pick WhatsApp. On computer: downloads the PDF to attach in WhatsApp.">
+      title="On phone: opens the share sheet – pick WhatsApp. On computer: downloads the PDF and opens WhatsApp Web to attach it.">
       <FileDown className="w-4 h-4 mr-1.5" /> {busy ? 'Preparing…' : 'Share PDF on WhatsApp'}
     </Button>
   );

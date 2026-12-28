@@ -3,7 +3,7 @@ import api from '../../lib/api';
 import { Input } from '../../components/ui/input';
 import { fmtDay } from './plannerUtils';
 import { LineStageCard } from './LineStageCard';
-import { WhatsAppButton, waText } from './WhatsAppButton';
+import { WhatsAppButton, waText, waNumber } from './WhatsAppButton';
 import { PdfShareButton } from './LineStagePdf';
 
 export default function LineStageReport() {
@@ -51,7 +51,7 @@ export default function LineStageReport() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-semibold text-zinc-900">{user.name} <span className="text-xs font-normal text-zinc-500">· {stages.length} line stage(s)</span></h3>
                 <div className="flex gap-2">
-                  <PdfShareButton name={user.name} day={data.date} stages={stages} testId={`line-report-pdf-${user._id}`} />
+                  <PdfShareButton phone={waNumber(user.whatsapp)} name={user.name} day={data.date} stages={stages} testId={`line-report-pdf-${user._id}`} />
                   <WhatsAppButton phone={user.whatsapp} text={waText(user.name, data.date, stages)} testId={`line-report-wa-${user._id}`} label="Send as text" />
                 </div>
               </div>
