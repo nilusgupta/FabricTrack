@@ -797,11 +797,48 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await require_admin(request)
         if not await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 1}):
             raise HTTPException(status_code=404, detail="Template not found")
+        user = await get_current_user(request)
+        old = await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
         await _clean_template(body, tpl_id)
         await _check_machine_ids(body.route)
-        # Only line jobs created after this edit use the new stages.
         await db.ppt_templates.update_one({"id": tpl_id}, {"$set": {**body.model_dump(), "updated_at": _now()}})
-        return await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
+        tpl = await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
+        return {**tpl, "jobs_report": await _apply_route_to_jobs(old, tpl, user)}
+
+    async def _apply_route_to_jobs(old, tpl, user):
+        # Every open line job on this route gets the edited stages; finished/running stages are kept.
+        machines = {m["id"]: m for m in await _machines()}
+        route = [mid for mid in tpl["route"] if mid in machines and machines[mid].get("is_active", True)]
+        tags = lambda t: {x.strip().lower() for x in (t.get("fabric_types") or [t.get("fabric_type") or ""]) if x and x.strip()}
+        all_tpls = await db.ppt_templates.find({}, {"_id": 0}).to_list(500)
+        old_tags = tags(old) | tags(tpl)
+        updated, skipped = [], []
+        async for job in db.ppt_jobs.find({"status": {"$ne": "completed"}}, {"_id": 0}):
+            seq = [o["machine_id"] for o in job["ops"]]
+            if job.get("template_id"):
+                mine = job["template_id"] == tpl["id"]
+            else:
+                f = (job.get("fabric_type") or "").strip().lower()
+                same_fabric = [t for t in all_tpls if f and f in tags(t)]
+                mine = bool(f) and f in old_tags and (job.get("route_name") == old["name"] or seq == old["route"] or len(same_fabric) <= 1)
+            if not mine:
+                continue
+            if seq == route:
+                skipped.append({"job_no": job["job_no"], "reason": "already on these stages"})
+                job["template_id"], job["route_name"] = tpl["id"], tpl["name"]
+                await db.ppt_jobs.update_one({"id": job["id"]}, {"$set": {"template_id": tpl["id"], "route_name": tpl["name"]}})
+                continue
+            try:
+                await _replace_route(job, route, machines)
+            except HTTPException as e:
+                skipped.append({"job_no": job["job_no"], "reason": e.detail})
+                continue
+            job.setdefault("change_log", []).append({"field": "Route", "old": old["name"], "new": f'{tpl["name"]} (edited)',
+                                                     "by": user.get("name", ""), "at": _now(), "via": "Fabric line stages"})
+            job["template_id"], job["route_name"] = tpl["id"], tpl["name"]
+            await _save(job)
+            updated.append(job["job_no"])
+        return {"updated": updated, "skipped": skipped}
 
     @router.delete("/templates/{tpl_id}")
     async def delete_template(tpl_id: str, request: Request):

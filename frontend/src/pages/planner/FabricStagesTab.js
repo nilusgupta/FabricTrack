@@ -75,8 +75,18 @@ export default function FabricStagesTab({ machines, isAdmin }) {
     setBusy(true);
     try {
       const body = { name: form.name, fabric_types: form.fabric_types, fabric_type: '', quality: '', route: form.route };
-      if (form.id) await api.put(`/ppt/templates/${form.id}`, body); else await api.post('/ppt/templates', body);
-      toast.success(`Route "${form.name}" saved`, { description: form.id ? 'Applies to line jobs created from now on.' : undefined });
+      if (form.id) {
+        const { data } = await api.put(`/ppt/templates/${form.id}`, body);
+        const r = data.jobs_report || { updated: [], skipped: [] };
+        const skip = r.skipped.filter(x => x.reason !== 'already on these stages');
+        toast.success(`Route "${form.name}" saved`, {
+          duration: 10000,
+          description: `${r.updated.length} existing line job(s) re-planned${r.updated.length ? `: ${r.updated.slice(0, 8).join(', ')}${r.updated.length > 8 ? '…' : ''}` : ''}.${skip.length ? ` Not changed: ${skip.slice(0, 5).map(x => `${x.job_no} (${x.reason})`).join('; ')}` : ''}`,
+        });
+      } else {
+        await api.post('/ppt/templates', body);
+        toast.success(`Route "${form.name}" saved`);
+      }
       setForm(null); load();
     } catch (err) {
       const d = err.response?.data?.detail;
@@ -91,7 +101,7 @@ export default function FabricStagesTab({ machines, isAdmin }) {
   return (
     <div className="space-y-3" data-testid="fabric-stages-tab">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-zinc-500 max-w-2xl">Named line stage routes. A fabric can have several – you pick one on PO okay or when creating a line job. Editing a route applies to line jobs created afterwards; change an existing job's route from its detail panel.</p>
+        <p className="text-sm text-zinc-500 max-w-2xl">Named line stage routes. A fabric can have several – you pick one on PO okay or when creating a line job. Editing a route also re-plans every open line job on it – finished and running stages are kept, the rest move forward from today.</p>
         <div className="flex items-center gap-2">
           <Input placeholder="Search route or fabric…" value={q} onChange={e => setQ(e.target.value)} className="h-9 w-56" data-testid="route-search" />
           {isAdmin && <Button size="sm" className="rounded-sm shrink-0" onClick={() => open(null)} data-testid="add-route-btn"><Plus className="w-4 h-4 mr-1" /> Add route</Button>}
