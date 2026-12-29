@@ -1,5 +1,6 @@
 """PPT (Production Planning & Tracking) for digital printing: machines with daily
 capacity, multi-stage jobs auto-scheduled across machines, board, daily plan."""
+from contextvars import ContextVar
 import io
 import re
 import secrets
@@ -162,6 +163,9 @@ def _job_summary(job, today: date):
     return job
 
 
+DRAFT: ContextVar = ContextVar("ppt_preview_draft", default=None)
+
+
 def build_router(db, get_current_user, require_admin) -> APIRouter:
     router = APIRouter(prefix="/api/ppt")
 
@@ -171,7 +175,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def _loads(exclude_op_ids=()) -> Dict:
         loads: Dict = {}
-        async for job in db.ppt_jobs.find({"ops": {"$elemMatch": {"status": {"$ne": "done"}}}}, {"_id": 0, "ops": 1}):
+        draft = DRAFT.get() or {}  # preview: unsaved re-plans count instead of their stored versions
+        async for job in db.ppt_jobs.find({"ops": {"$elemMatch": {"status": {"$ne": "done"}}}}, {"_id": 0, "id": 1, "ops": 1}):
+            job = draft.get(job["id"], job)
             for op in job["ops"]:
                 if op["status"] == "done" or op["id"] in exclude_op_ids:
                     continue
@@ -805,14 +811,28 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         tpl = await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
         return {**tpl, "jobs_report": await _apply_route_to_jobs(old, tpl, user)}
 
-    async def _apply_route_to_jobs(old, tpl, user):
+    @router.post("/templates/{tpl_id}/preview")
+    async def preview_template(tpl_id: str, body: TemplateIn, request: Request):
+        user = await require_admin(request)
+        old = await db.ppt_templates.find_one({"id": tpl_id}, {"_id": 0})
+        if not old:
+            raise HTTPException(status_code=404, detail="Template not found")
+        await _clean_template(body, tpl_id)
+        await _check_machine_ids(body.route)
+        token = DRAFT.set({})
+        try:
+            return await _apply_route_to_jobs(old, {**old, **body.model_dump()}, user, preview=True)
+        finally:
+            DRAFT.reset(token)
+
+    async def _apply_route_to_jobs(old, tpl, user, preview=False):
         # Every open line job on this route gets the edited stages; finished/running stages are kept.
         machines = {m["id"]: m for m in await _machines()}
         route = [mid for mid in tpl["route"] if mid in machines and machines[mid].get("is_active", True)]
         tags = lambda t: {x.strip().lower() for x in (t.get("fabric_types") or [t.get("fabric_type") or ""]) if x and x.strip()}
-        all_tpls = await db.ppt_templates.find({}, {"_id": 0}).to_list(500)
+        all_tpls = [tpl if t["id"] == tpl["id"] else t for t in await db.ppt_templates.find({}, {"_id": 0}).to_list(500)]
         old_tags = tags(old) | tags(tpl)
-        updated, skipped = [], []
+        updated, skipped, moves = [], [], []
         async for job in db.ppt_jobs.find({"status": {"$ne": "completed"}}, {"_id": 0}):
             seq = [o["machine_id"] for o in job["ops"]]
             if job.get("template_id"):
@@ -825,20 +845,32 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                 continue
             if seq == route:
                 skipped.append({"job_no": job["job_no"], "reason": "already on these stages"})
-                job["template_id"], job["route_name"] = tpl["id"], tpl["name"]
+                if preview:
+                    continue
                 await db.ppt_jobs.update_one({"id": job["id"]}, {"$set": {"template_id": tpl["id"], "route_name": tpl["name"]}})
                 continue
+            ends = [e for e in (_op_end(o) for o in job["ops"]) if e]
+            old_end = max(ends) if ends else None
             try:
                 await _replace_route(job, route, machines)
             except HTTPException as e:
                 skipped.append({"job_no": job["job_no"], "reason": e.detail})
+                continue
+            ends = [e for e in (_op_end(o) for o in job["ops"]) if e]
+            new_end, due = (max(ends) if ends else None), _d(job["due_date"]) if job.get("due_date") else None
+            moves.append({"job_id": job["id"], "job_no": job["job_no"], "design_no": job.get("design_no", ""), "customer_name": job.get("customer_name", ""),
+                          "old_end": old_end.isoformat() if old_end else "", "new_end": new_end.isoformat() if new_end else "",
+                          "due_date": job.get("due_date", ""), "was_late": bool(due and old_end and old_end > due),
+                          "late": bool(due and new_end and new_end > due), "days_late": (new_end - due).days if due and new_end and new_end > due else 0})
+            if preview:
+                DRAFT.get()[job["id"]] = job
                 continue
             job.setdefault("change_log", []).append({"field": "Route", "old": old["name"], "new": f'{tpl["name"]} (edited)',
                                                      "by": user.get("name", ""), "at": _now(), "via": "Fabric line stages"})
             job["template_id"], job["route_name"] = tpl["id"], tpl["name"]
             await _save(job)
             updated.append(job["job_no"])
-        return {"updated": updated, "skipped": skipped}
+        return {"updated": updated, "skipped": skipped, "moves": moves, "newly_late": [m for m in moves if m["late"] and not m["was_late"]]}
 
     @router.delete("/templates/{tpl_id}")
     async def delete_template(tpl_id: str, request: Request):

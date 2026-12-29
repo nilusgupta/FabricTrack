@@ -6,6 +6,7 @@ import { Input } from '../../components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../../components/ui/dialog';
 import { Plus, Edit2, Trash2, ArrowRight, Copy } from 'lucide-react';
 import { RouteBuilder } from './RouteBuilder';
+import { RoutePreviewDialog } from './RoutePreviewDialog';
 import { toast } from 'sonner';
 
 const key = (s) => (s || '').trim().toLowerCase();
@@ -48,7 +49,7 @@ const RouteRow = ({ t, byId, isAdmin, onEdit, onCopy, onDelete }) => (
   </div>
 );
 
-// Named preset line stage routes; a fabric can have several. Picked on PO okay / new line job; edits apply to jobs created afterwards.
+// Named preset line stage routes; a fabric can have several. Edits preview, then re-plan open jobs on the route.
 export default function FabricStagesTab({ machines, isAdmin }) {
   const [rows, setRows] = useState([]);
   const [fabrics, setFabrics] = useState([]);
@@ -70,28 +71,32 @@ export default function FabricStagesTab({ machines, isAdmin }) {
     shown.forEach(t => (t.fabric_types?.length ? t.fabric_types : ['']).forEach(f => { (g[f] = g[f] || []).push(t); }));
     return Object.entries(g).sort(([a], [b]) => (!a) - (!b) || a.localeCompare(b));
   })();
-  const save = async (e) => {
-    e.preventDefault();
+  const [preview, setPreview] = useState(null);
+  const fail = (err) => { const d = err.response?.data?.detail; toast.error(Array.isArray(d) ? d.map(x => x.msg).join(', ') : d || 'Failed to save'); };
+  const bodyOf = () => ({ name: form.name, fabric_types: form.fabric_types, fabric_type: '', quality: '', route: form.route });
+  const commit = async () => {
     setBusy(true);
     try {
-      const body = { name: form.name, fabric_types: form.fabric_types, fabric_type: '', quality: '', route: form.route };
       if (form.id) {
-        const { data } = await api.put(`/ppt/templates/${form.id}`, body);
-        const r = data.jobs_report || { updated: [], skipped: [] };
-        const skip = r.skipped.filter(x => x.reason !== 'already on these stages');
-        toast.success(`Route "${form.name}" saved`, {
-          duration: 10000,
-          description: `${r.updated.length} existing line job(s) re-planned${r.updated.length ? `: ${r.updated.slice(0, 8).join(', ')}${r.updated.length > 8 ? '…' : ''}` : ''}.${skip.length ? ` Not changed: ${skip.slice(0, 5).map(x => `${x.job_no} (${x.reason})`).join('; ')}` : ''}`,
-        });
+        const { data } = await api.put(`/ppt/templates/${form.id}`, bodyOf());
+        const r = data.jobs_report || { updated: [], newly_late: [] };
+        toast.success(`Route "${form.name}" saved`, { duration: 10000, description: `${r.updated.length} existing line job(s) re-planned.${r.newly_late?.length ? ` ${r.newly_late.length} now miss delivery: ${r.newly_late.map(m => m.job_no).join(', ')}` : ''}` });
       } else {
-        await api.post('/ppt/templates', body);
+        await api.post('/ppt/templates', bodyOf());
         toast.success(`Route "${form.name}" saved`);
       }
-      setForm(null); load();
-    } catch (err) {
-      const d = err.response?.data?.detail;
-      toast.error(Array.isArray(d) ? d.map(x => x.msg).join(', ') : d || 'Failed to save');
-    } finally { setBusy(false); }
+      setPreview(null); setForm(null); load();
+    } catch (err) { fail(err); } finally { setBusy(false); }
+  };
+  const save = async (e) => {
+    e.preventDefault();
+    if (!form.id) { commit(); return; }
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/ppt/templates/${form.id}/preview`, bodyOf());
+      setBusy(false);
+      if (!data.moves.length && !data.skipped.some(x => x.reason !== 'already on these stages')) commit(); else setPreview(data);
+    } catch (err) { fail(err); setBusy(false); }
   };
   const remove = async (t) => {
     if (!window.confirm(`Delete route "${t.name}"? Existing line jobs keep their stages.`)) return;
@@ -132,6 +137,7 @@ export default function FabricStagesTab({ machines, isAdmin }) {
           )}
         </DialogContent>
       </Dialog>
+      <RoutePreviewDialog preview={preview} name={form?.name} busy={busy} onConfirm={commit} onClose={() => setPreview(null)} />
     </div>
   );
 }
