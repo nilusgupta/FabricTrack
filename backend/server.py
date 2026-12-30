@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from bson import ObjectId
+import asyncio
 import re
 import os
 import io
@@ -2232,8 +2233,19 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(level
 logger = logging.getLogger(__name__)
 
 # Startup
+async def _roll_forward_loop():
+    # Once a day (first check after midnight) push not-done line stages to today.
+    while True:
+        try:
+            await ppt_router.roll_forward_daily()
+        except Exception:
+            logger.exception("Line job roll-forward failed")
+        await asyncio.sleep(600)
+
+
 @app.on_event("startup")
 async def startup():
+    asyncio.create_task(_roll_forward_loop())
     # Promised stage dates were retired: clear any saved ones (idempotent).
     await db.enquiries.update_many({"stage_promises": {"$exists": True}}, {"$unset": {"stage_promises": ""}})
     await db.enquiry_history.delete_many({"type": "promise"})

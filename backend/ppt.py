@@ -556,6 +556,43 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             await _finish_op(job, op, _d(body.done_date) if body.done_date else date.today())
         return await _save(job)
 
+    async def roll_forward(by="System"):
+        # Stages planned before today but not marked done move to today; later stages follow.
+        today = date.today()
+        machines = {m["id"]: m for m in await _machines()}
+        todo = []
+        async for job in db.ppt_jobs.find({"status": {"$in": ["planned", "in_progress"]}}, {"_id": 0}):
+            i = next((k for k, o in enumerate(job["ops"]) if o["status"] != "done"), None)
+            if i is None or job["ops"][i]["status"] not in ("planned", "in_progress"):
+                continue
+            days = [p["date"] for p in job["ops"][i].get("planned", [])]
+            if days and min(days) < today.isoformat():
+                todo.append((min(days), i, job))
+        moved = []
+        for first, i, job in sorted(todo, key=lambda t: t[0]):  # oldest first gets capacity first
+            prev = job["ops"][i - 1] if i else None
+            start = max(today, (_op_end(prev) + _lead(machines, prev)) if prev and _op_end(prev) else today)
+            old_end = job.get("projected_end", "")
+            await _schedule(job, i, start)
+            job.setdefault("change_log", []).append({"field": "Plan", "old": f"{machines.get(job['ops'][i]['machine_id'], {}).get('name', 'Stage')} from {first}",
+                                                     "new": f"moved to {start.isoformat()} (not marked done)", "by": by, "at": _now(), "via": "Auto push"})
+            await _save(job)
+            moved.append({"job_no": job["job_no"], "from": first, "to": start.isoformat(), "old_end": old_end, "new_end": job["projected_end"]})
+        await db.pp_settings.update_one({"_id": "main"}, {"$set": {"last_roll_forward": today.isoformat()}}, upsert=True)
+        return {"date": today.isoformat(), "moved": moved}
+
+    @router.post("/jobs/roll-forward")
+    async def roll_forward_now(request: Request):
+        user = await require_admin(request)
+        return await roll_forward(user.get("name", "admin"))
+
+    async def roll_forward_daily():
+        s = await db.pp_settings.find_one({"_id": "main"}, {"last_roll_forward": 1}) or {}
+        if s.get("last_roll_forward") != date.today().isoformat():
+            await roll_forward()
+
+    router.roll_forward_daily = roll_forward_daily
+
     @router.post("/jobs/apply-done-dates")
     async def apply_done_dates(request: Request):
         # One-off: stages marked done before done dates existed get their real finish date and the rest re-planned.
