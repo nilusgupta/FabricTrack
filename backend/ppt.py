@@ -163,6 +163,13 @@ def _job_summary(job, today: date):
     return job
 
 
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _ist_today() -> date:
+    return datetime.now(IST).date()
+
+
 DRAFT: ContextVar = ContextVar("ppt_preview_draft", default=None)
 
 
@@ -558,7 +565,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def roll_forward(by="System"):
         # Stages planned before today but not marked done move to today; later stages follow.
-        today = date.today()
+        today = _ist_today()
         machines = {m["id"]: m for m in await _machines()}
         todo = []
         async for job in db.ppt_jobs.find({"status": {"$in": ["planned", "in_progress"]}}, {"_id": 0}):
@@ -577,9 +584,21 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             job.setdefault("change_log", []).append({"field": "Plan", "old": f"{machines.get(job['ops'][i]['machine_id'], {}).get('name', 'Stage')} from {first}",
                                                      "new": f"moved to {start.isoformat()} (not marked done)", "by": by, "at": _now(), "via": "Auto push"})
             await _save(job)
-            moved.append({"job_no": job["job_no"], "from": first, "to": start.isoformat(), "old_end": old_end, "new_end": job["projected_end"]})
+            moved.append({"job_id": job["id"], "job_no": job["job_no"], "design_no": job.get("design_no", ""), "customer_name": job.get("customer_name", ""),
+                          "enquiry_number": job.get("enquiry_number", ""), "enquiry_id": job.get("enquiry_id", ""), "image_path": job.get("image_path", ""),
+                          "stage": machines.get(job["ops"][i]["machine_id"], {}).get("name", ""), "from": first, "to": start.isoformat(),
+                          "old_end": old_end, "new_end": job["projected_end"], "due_date": job.get("due_date", ""), "is_late": job.get("is_late", False)})
         await db.pp_settings.update_one({"_id": "main"}, {"$set": {"last_roll_forward": today.isoformat()}}, upsert=True)
+        if moved:
+            await db.ppt_roll_log.update_one({"date": today.isoformat()}, {"$push": {"moved": {"$each": moved}}}, upsert=True)
         return {"date": today.isoformat(), "moved": moved}
+
+    @router.get("/moved-today")
+    async def moved_today(request: Request, team: Optional[str] = None):
+        names = await customer_scope(db, await get_current_user(request), team)
+        log = await db.ppt_roll_log.find_one({"date": _ist_today().isoformat()}, {"_id": 0}) or {"moved": []}
+        rows = [m for m in log["moved"] if names is None or m.get("customer_name") in names]
+        return {"date": _ist_today().isoformat(), "moved": await _fresh_images(rows)}
 
     @router.post("/jobs/roll-forward")
     async def roll_forward_now(request: Request):
@@ -588,7 +607,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def roll_forward_daily():
         s = await db.pp_settings.find_one({"_id": "main"}, {"last_roll_forward": 1}) or {}
-        if s.get("last_roll_forward") != date.today().isoformat():
+        if s.get("last_roll_forward") != _ist_today().isoformat():
             await roll_forward()
 
     router.roll_forward_daily = roll_forward_daily

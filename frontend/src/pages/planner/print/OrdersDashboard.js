@@ -4,6 +4,7 @@ import api from '../../../lib/api';
 import { Kpi, TH, TD, n0, dday } from './ui';
 import { OrderStatus, StageProgress, OrderEta } from './DesignsTab';
 import { TeamLateSummary } from './TeamLateSummary';
+import { MovedToday } from './MovedToday';
 import EnquiryThumbnail from '../../enquiries/EnquiryThumbnail';
 
 const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -28,6 +29,7 @@ export default function OrdersDashboard({ refreshKey, team }) {
         <Kpi label="Due in 7 days" value={dueWeek.length} testId="kpi-due-week" />
         <Kpi label="No line job" value={noJob.length} tone={noJob.length ? 'text-amber-600' : ''} testId="kpi-no-line-job" />
       </div>
+      <MovedToday team={team} refreshKey={refreshKey} />
       <TeamLateSummary rows={rows} team={team} />
       <div className="border border-zinc-200 rounded-sm bg-white">
         <div className="px-4 py-2.5 border-b border-zinc-100 flex items-center gap-2">
