@@ -7,18 +7,22 @@ SCOPED_ROLES = {"sales"}
 
 
 async def customer_scope(db, user, team: Optional[str] = None) -> Optional[List[str]]:
-    names = None
-    if user.get("role") in SCOPED_ROLES:
-        names = {c["name"] async for c in db.customers.find({"sales_users": str(user["_id"])}, {"_id": 0, "name": 1})}
-    if team == "__none__":  # customers without a team, incl. ones not in the customer master
-        teamed = set(await db.customers.distinct("name", {"team": {"$nin": ["", None]}}))
-        pool = set(await db.enquiries.distinct("customer_name")) | set(await db.ppt_jobs.distinct("customer_name")) | set(await db.customers.distinct("name"))
-        t = pool - teamed
-        names = t if names is None else names & t
-    elif team:
-        t = set(await db.customers.distinct("name", {"team": team}))
-        names = t if names is None else names & t
-    return None if names is None else list(names)
+    # `team` is accepted for older callers; team now lives on enquiries (see team_enquiries).
+    if user.get("role") not in SCOPED_ROLES:
+        return None
+    return [c["name"] async for c in db.customers.find({"sales_users": str(user["_id"])}, {"_id": 0, "name": 1})]
+
+
+async def team_enquiries(db, team: Optional[str]) -> Optional[set]:
+    # Enquiry ids belonging to a team ("__none__" = enquiries without a team); None = no team filter.
+    if not team:
+        return None
+    q = {"team": {"$in": ["", None]}} if team == "__none__" else {"team": team}
+    return set(await db.enquiries.distinct("id", q))
+
+
+async def enquiry_teams(db) -> dict:
+    return {e["id"]: e.get("team", "") async for e in db.enquiries.find({"team": {"$nin": ["", None]}}, {"_id": 0, "id": 1, "team": 1})}
 
 
 def scoped(query: dict, names: Optional[List[str]], field: str = "customer_name") -> dict:

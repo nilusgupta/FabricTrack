@@ -55,7 +55,7 @@ export default function PoListReport() {
       <div className="border border-zinc-200 rounded-sm bg-white overflow-x-auto">
         <table className="w-full text-xs">
           <thead className="bg-zinc-50 text-zinc-500 uppercase text-[10px] tracking-wide">
-            <tr>{['PO', 'Customer', 'Quality', 'Enquiries', 'Designs', 'Metres', 'Delivery', 'Overall ETA', 'Line jobs done', 'Status'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
+            <tr>{['PO', 'Customer', 'Team', 'Quality', 'Enquiries', 'Designs', 'Metres', 'Delivery', 'Overall ETA', 'Line jobs done', 'Status'].map(h => <th key={h} className="text-left px-3 py-2 font-semibold">{h}</th>)}</tr>
           </thead>
           <tbody>
             {!rows ? <tr><td colSpan={10} className={`${TD} text-zinc-400`}>Loading…</td></tr>
@@ -64,6 +64,7 @@ export default function PoListReport() {
                   <tr key={r.po_no} className={r.is_late ? 'bg-rose-50/40' : ''} data-testid={`po-list-row-${r.po_no}`}>
                     <td className={TD}><Link to={`/po/${encodeURIComponent(r.po_no)}`} className="font-semibold underline" data-testid={`po-list-link-${r.po_no}`}>{r.po_no}</Link></td>
                     <td className={TD}>{r.customer_name || '—'}</td>
+                    <td className={TD} data-testid={`po-team-${r.po_no}`}>{(r.teams || []).join(', ') || '—'}</td>
                     <td className={TD}>{r.quality || '—'}</td>
                     <td className={TD}>{r.enquiry_numbers.map(n => `#${n}`).join(', ') || '—'}</td>
                     <td className={`${TD} tabular-nums`}>{r.designs}</td>

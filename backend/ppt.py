@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from print_plan import SETTINGS_DEFAULTS, speed_capacity
-from customer_scope import customer_scope, scoped
+from customer_scope import customer_scope, scoped, team_enquiries, enquiry_teams
 from pydantic import BaseModel, Field
 
 OP_STATUSES = ["planned", "in_progress", "done", "on_hold", "rejected"]
@@ -378,7 +378,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def list_jobs(request: Request, status: Optional[str] = None, search: Optional[str] = None, enquiry_id: Optional[str] = None, team: Optional[str] = None):
         user = await get_current_user(request)
         q = {"enquiry_id": enquiry_id} if enquiry_id else {}
-        scoped(q, await customer_scope(db, user, team))
+        scoped(q, await customer_scope(db, user))
+        tids = await team_enquiries(db, team)
+        if tids is not None:
+            q["enquiry_id"] = {"$in": list(tids)}
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}, {"lot_no": rx}]
@@ -595,10 +598,11 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/moved-today")
     async def moved_today(request: Request, team: Optional[str] = None):
-        names = await customer_scope(db, await get_current_user(request), team)
+        names = await customer_scope(db, await get_current_user(request))
+        tids = await team_enquiries(db, team)
         today = _ist_today()
         log = await db.ppt_roll_log.find_one({"date": today.isoformat()}, {"_id": 0}) or {"moved": []}
-        rows = [m for m in log["moved"] if names is None or m.get("customer_name") in names]
+        rows = [m for m in log["moved"] if (names is None or m.get("customer_name") in names) and (tids is None or m.get("enquiry_id") in tids)]
         jobs = {j["id"]: j async for j in db.ppt_jobs.find({"id": {"$in": [m["job_id"] for m in rows]}}, {"_id": 0, "id": 1, "status": 1, "ops": 1})}
         machine_names = {m["id"]: m["name"] for m in await _machines()}
 
@@ -1032,11 +1036,13 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return {"weeks": [w.isoformat() for w in week_starts], "machines": rows, "totals": totals}
 
     # ---------- board & daily ----------
-    async def _allocations(d_from: date, d_to: date, names=None):
+    async def _allocations(d_from: date, d_to: date, names=None, tids=None):
         f, t = d_from.isoformat(), d_to.isoformat()
         items = []
         q = scoped({"ops.planned.date": {"$gte": f, "$lte": t}}, names)
-        teams = {c["name"]: c.get("team", "") async for c in db.customers.find({}, {"_id": 0, "name": 1, "team": 1})}
+        if tids is not None:
+            q["enquiry_id"] = {"$in": list(tids)}
+        teams = await enquiry_teams(db)
         for job in await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).to_list(5000)):
             for op in job["ops"]:
                 for p in op.get("planned", []):
@@ -1046,7 +1052,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                             "customer_name": job.get("customer_name", ""), "fabric_type": job.get("fabric_type", ""),
                             "colourways": job.get("colourways", ""), "priority": job.get("priority", "normal"),
                             "lot_no": job.get("lot_no", ""), "enquiry_number": job.get("enquiry_number", ""),
-                            "team": teams.get(job.get("customer_name", ""), ""),
+                            "team": teams.get(job.get("enquiry_id", ""), ""),
                             "image_path": job.get("image_path", ""), "job_metres": job["metres"],
                             "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
                             "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],
@@ -1057,11 +1063,12 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/board")
     async def board(request: Request, start: str = Query(...), days: int = Query(14, ge=1, le=62), team: Optional[str] = None):
-        names = await customer_scope(db, await get_current_user(request), team)
+        names = await customer_scope(db, await get_current_user(request))
+        tids = await team_enquiries(db, team)
         d0 = _d(start)
         d1 = d0 + timedelta(days=days - 1)
         machines = await _machines(active_only=True)
-        items = await _allocations(d0, d1, names)
+        items = await _allocations(d0, d1, names, tids)
         cells: Dict[str, Dict] = {}
         for it in items:
             c = cells.setdefault(f"{it['machine_id']}|{it['date']}", {"load": 0, "items": []})
@@ -1071,10 +1078,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         hol = await _holiday_map()
         return {"machines": machines, "days": day_list, "cells": cells, "holidays": {d: hol[d] for d in day_list if d in hol}}
 
-    async def _daily(day: str, names=None, show_done=False):
+    async def _daily(day: str, names=None, show_done=False, tids=None):
         d = _d(day)
         machines = await _machines()
-        items = [it for it in await _allocations(d, d, names) if show_done or it["status"] != "done"]  # done work leaves the sheet unless asked
+        items = [it for it in await _allocations(d, d, names, tids) if show_done or it["status"] != "done"]  # done work leaves the sheet unless asked
         by_m = {m["id"]: {**m, "items": [], "load": 0} for m in machines}
         for it in items:
             m = by_m.get(it["machine_id"])
@@ -1088,14 +1095,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/daily")
     async def daily(request: Request, day: str = Query(...), team: Optional[str] = None, show_done: bool = False):
         await roll_forward_daily()  # make sure yesterday's unfinished stages are already on today
-        return await _daily(day, await customer_scope(db, await get_current_user(request), team), show_done)
+        return await _daily(day, await customer_scope(db, await get_current_user(request)), show_done, await team_enquiries(db, team))
 
     @router.get("/daily/export")
     async def daily_export(request: Request, day: str = Query(...), team: Optional[str] = None, show_done: bool = False):
-        names = await customer_scope(db, await get_current_user(request), team)
+        names = await customer_scope(db, await get_current_user(request))
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
-        data = await _daily(day, names, show_done)
+        data = await _daily(day, names, show_done, await team_enquiries(db, team))
         wb = Workbook()
         ws = wb.active
         ws.title = f"Plan {day}"

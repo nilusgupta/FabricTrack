@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { TeamSelect } from './enquiries/TeamSelect';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import api from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -204,6 +205,7 @@ export default function EnquiryDetailPage() {
         quantity: enq.quantity,
         style_no: enq.style_no || '',
         department: enq.department || '',
+        team: enq.team || '',
         notes: enq.notes || '',
         rate: enq.rate || '',
         po_no: enq.po_no || '',
@@ -254,7 +256,7 @@ export default function EnquiryDetailPage() {
   };
 
   const handleSave = async () => {
-    if (!form.customer_name || !form.fabric_type || !form.department) { toast.error('Customer name, fabric type and department are required'); return; }
+    if (!form.customer_name || !form.fabric_type || !form.department || !form.team) { toast.error('Customer name, fabric type, department and team are required'); return; }
     setSaving(true);
     try {
       // Upload new image if selected
@@ -460,6 +462,7 @@ export default function EnquiryDetailPage() {
                 <SelectContent>{departments.map(d => <SelectItem key={d.id || d.name} value={d.name}>{d.name}</SelectItem>)}</SelectContent>
               </Select>
             </div>
+            <TeamSelect value={form.team} onChange={v => setForm({ ...form, team: v })} testId="edit-team" />
             <div className="space-y-2">
               <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
               <Input value={form.sample_number || ''} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="edit-sample-number" placeholder="Enter sample number" className="border-zinc-200" />

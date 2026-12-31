@@ -2,7 +2,7 @@
 lot & design registers with ready checks, print groups, daily printer plan with changeovers,
 job tickets, line balance, reprints, team / party / dashboard reports, line capacity."""
 import re
-from customer_scope import customer_scope, check_customer
+from customer_scope import customer_scope, check_customer, team_enquiries, enquiry_teams
 import secrets
 from datetime import datetime, timezone, timedelta, date
 from typing import Optional, List, Dict, Literal
@@ -198,8 +198,8 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         return {"machine": p, "capacity": cap, "fresh_per_day": cap * (1 - s["reprint_allowance"]),
                 "m_per_hour": cap / s["running_hours"] if cap else 0}
 
-    async def team_map():
-        return {c["name"]: c.get("team", "") async for c in db.customers.find({}, {"_id": 0, "name": 1, "team": 1})}
+    async def team_map():  # enquiry_id -> team
+        return await enquiry_teams(db)
 
     def lot_view(lot, designs, s, teams, today):
         printed = round(sum(d.get("printed_meters", 0) for d in designs), 2)
@@ -227,7 +227,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 alert = "CHASE APPROVAL"
         return {**lot, "designs_count": len(designs), "ready": ready, "waiting_for": " ".join(waiting),
                 "printed_meters": printed, "balance": balance, "status": status, "days_to_delivery": days,
-                "alert": alert, "team": teams.get(lot["party"], ""), "pt_method": pt_method(lot),
+                "alert": alert, "team": "", "pt_method": pt_method(lot),
                 "group_key": group_key(lot), "waiting_days": waiting_days}
 
     def design_view(d, lot, teams):
@@ -237,7 +237,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         return {**d, "lot_no": lot["lot_no"], "party": lot["party"], "quality": lot["quality"], "width": lot["width"],
                 "pt_method": pt_method(lot), "delivery_date": lot.get("delivery_date", ""), "priority": lot["priority"],
                 "lot_ready": bool(lot_ready(lot)), "balance": bal, "status": status, "group_key": group_key(lot),
-                "team": teams.get(lot["party"], "")}
+                "team": teams.get(d.get("enquiry_id", ""), "")}
 
     async def load_all():
         lots = await db.pp_lots.find({}, {"_id": 0}).sort("created_at", 1).to_list(5000)
@@ -264,7 +264,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
                 bal = round(max(0, d["order_meters"] - d.get("printed_meters", 0)), 2)
                 out.append({**d, "lot_no": "", "party": d.get("party", ""), "quality": d.get("quality", ""), "width": d.get("width", 0),
                             "pt_method": "", "delivery_date": d.get("delivery_date", ""), "priority": "Normal", "lot_ready": False,
-                            "balance": bal, "status": "Awaiting grey", "group_key": "", "team": teams.get(d.get("party", ""), "")})
+                            "balance": bal, "status": "Awaiting grey", "group_key": "", "team": teams.get(d.get("enquiry_id", ""), "")})
         return out
 
     # ---------- settings ----------
@@ -284,9 +284,9 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         await db.pp_settings.update_one({"_id": "main"}, {"$set": data}, upsert=True)
         renames = [(o["name"], n["name"]) for o, n in zip(old["teams"], data["teams"]) if o["name"] != n["name"]]
         for i, (o, _) in enumerate(renames):
-            await db.customers.update_many({"team": o}, {"$set": {"team": f"__tmp_team_{i}"}})
+            await db.enquiries.update_many({"team": o}, {"$set": {"team": f"__tmp_team_{i}"}})
         for i, (_, n) in enumerate(renames):
-            await db.customers.update_many({"team": f"__tmp_team_{i}"}, {"$set": {"team": n}})
+            await db.enquiries.update_many({"team": f"__tmp_team_{i}"}, {"$set": {"team": n}})
         async for m in db.ppt_machines.find({"speed_m_min": {"$gt": 0}}, {"_id": 0}):
             await db.ppt_machines.update_one({"id": m["id"]}, {"$set": {"daily_capacity": speed_capacity(data, m["speed_m_min"], m.get("ends", 1))}})
         return await settings()
@@ -308,7 +308,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/team-master")
     async def list_teams(request: Request):
         await get_current_user(request)
-        return [{"name": n, "customers": await db.customers.count_documents({"team": n})} for n in await _team_names()]
+        return [{"name": n, "enquiries": await db.enquiries.count_documents({"team": n})} for n in await _team_names()]
 
     @router.post("/team-master")
     async def add_team(body: TeamName, request: Request):
@@ -328,7 +328,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         if n != name and n.lower() in (x.lower() for x in names if x != name):
             raise HTTPException(status_code=400, detail="Team already exists")
         await _save_teams([n if x == name else x for x in names])
-        await db.customers.update_many({"team": name}, {"$set": {"team": n}})
+        await db.enquiries.update_many({"team": name}, {"$set": {"team": n}})
         return {"name": n}
 
     @router.delete("/team-master/{name}")
@@ -337,9 +337,11 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         names = await _team_names()
         if name not in names:
             raise HTTPException(status_code=404, detail="Team not found")
+        n = await db.enquiries.count_documents({"team": name})
+        if n:
+            raise HTTPException(status_code=400, detail=f"{n} enquiry(ies) use team {name} – move them to another team first")
         await _save_teams([x for x in names if x != name])
-        r = await db.customers.update_many({"team": name}, {"$set": {"team": ""}})
-        return {"deleted": name, "customers_cleared": r.modified_count}
+        return {"deleted": name}
 
     # ---------- lots ----------
     @router.get("/lots")
@@ -445,10 +447,13 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/designs")
     async def list_designs(request: Request, lot_id: Optional[str] = None, status: Optional[str] = None, search: Optional[str] = None,
                            for_line: bool = False, enquiry_id: Optional[str] = None, team: Optional[str] = None):
-        names = await customer_scope(db, await get_current_user(request), team)
+        names = await customer_scope(db, await get_current_user(request))
+        tids = await team_enquiries(db, team)
         views = await design_views(include_unassigned=True)
         if names is not None:
             views = [v for v in views if v.get("party") in names]
+        if tids is not None:
+            views = [v for v in views if v.get("enquiry_id") in tids]
         if enquiry_id:
             views = [v for v in views if v.get("enquiry_id") == enquiry_id]
         from ppt import _job_summary
@@ -764,6 +769,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             done = sum(1 for j in js if j["status"] == "completed")
             row = {"po_no": ds[0]["po_no"].strip(), "customer_name": ds[0].get("party", ""), "quality": ds[0].get("quality", ""),
                    "enquiry_numbers": sorted({d.get("enquiry_number") for d in ds if d.get("enquiry_number")}),
+                   "enquiry_ids": sorted({d.get("enquiry_id") for d in ds if d.get("enquiry_id")}),
                    "designs": len(ds), "total_meters": round(sum(d.get("order_meters", 0) for d in ds), 2),
                    "delivery_date": delivery, "eta_date": eta, "jobs_done": done, "jobs_total": len(js),
                    "is_open": not js or done < len(js),
@@ -780,36 +786,47 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/pos")
     async def po_list(request: Request, status: str = "open", team: Optional[str] = None):
         # One row per PO: delivery vs overall ETA from its line jobs.
-        names = await customer_scope(db, await get_current_user(request), team)
-        rows = await _po_rows(status)
-        return rows if names is None else [r for r in rows if r["customer_name"] in names]
+        return await _scoped_po_rows(request, status, team)
+
+    async def _scoped_po_rows(request, status, team):
+        names = await customer_scope(db, await get_current_user(request))
+        tids = await team_enquiries(db, team)
+        teams = await enquiry_teams(db)
+        rows = []
+        for r in await _po_rows(status):
+            if names is not None and r["customer_name"] not in names:
+                continue
+            if tids is not None and not tids & set(r["enquiry_ids"]):
+                continue
+            r["teams"] = sorted({teams[i] for i in r["enquiry_ids"] if teams.get(i)})
+            rows.append(r)
+        return rows
 
     @router.get("/pos/export")
     async def po_list_export(request: Request, status: str = "open", team: Optional[str] = None):
-        names = await customer_scope(db, await get_current_user(request), team)
         import io
         from fastapi.responses import StreamingResponse
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
-        rows = [r for r in await _po_rows(status) if names is None or r["customer_name"] in names]
+        rows = await _scoped_po_rows(request, status, team)
         wb = Workbook()
         ws = wb.active
         ws.title = "PO list"
         ws.append([f"PO list ({status}) – {date.today().strftime('%d %b %Y')}"])
         ws["A1"].font = Font(bold=True, size=14)
         ws.append([])
-        ws.append(["PO", "Customer", "Quality", "Enquiries", "Designs", "Metres", "Delivery", "Days left", "Overall ETA", "Line jobs done", "Status"])
+        ws.append(["PO", "Customer", "Team", "Quality", "Enquiries", "Designs", "Metres", "Delivery", "Days left", "Overall ETA", "Line jobs done", "Status"])
         for c in ws[ws.max_row]:
             c.font, c.fill = Font(bold=True), PatternFill("solid", fgColor="E4E4E7")
         red = PatternFill("solid", fgColor="FDE2E2")
         for r in rows:
-            ws.append([r["po_no"], r["customer_name"], r["quality"], ", ".join(f"#{n}" for n in r["enquiry_numbers"]), r["designs"],
+            ws.append([r["po_no"], r["customer_name"], ", ".join(r["teams"]), r["quality"], ", ".join(f"#{n}" for n in r["enquiry_numbers"]), r["designs"],
                        r["total_meters"], r["delivery_date"], r["days_left"] if r["is_open"] else "", r["eta_date"],
                        f"{r['jobs_done']}/{r['jobs_total']}", "Completed" if not r["is_open"] else "Late" if r["is_late"] else "On time"])
             if r["is_late"]:
                 for c in ws[ws.max_row]:
                     c.fill = red
-        for col, w in zip("ABCDEFGHIJK", [16, 24, 18, 18, 9, 10, 12, 10, 12, 14, 11]):
+        for col, w in zip("ABCDEFGHIJKL", [16, 24, 14, 18, 18, 9, 10, 12, 10, 12, 14, 11]):
             ws.column_dimensions[col].width = w
         buf = io.BytesIO()
         wb.save(buf)

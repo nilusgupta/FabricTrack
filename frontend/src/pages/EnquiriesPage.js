@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { TeamSelect } from './enquiries/TeamSelect';
 
 const LIST_KEY = 'enq-list-state';
 const SCROLL_KEY = 'enq-list-scroll';
@@ -43,7 +44,7 @@ export default function EnquiriesPage() {
 
   const [form, setForm] = useState({
     customer_name: '', fabric_type: '', style_no: '',
-    department: '', notes: '', sample_number: ''
+    department: '', team: '', notes: '', sample_number: ''
   });
   const [imageFile, setImageFile] = useState(null);
   const [bulkMode, setBulkMode] = useState(false);
@@ -160,7 +161,7 @@ export default function EnquiriesPage() {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (creating) return; // Prevent double-submit
-    if (!form.customer_name || !form.fabric_type || !form.department) { toast.error('Select customer, fabric type and department'); return; }
+    if (!form.customer_name || !form.fabric_type || !form.department || !form.team) { toast.error('Select customer, fabric type, department and team'); return; }
     setCreating(true);
     try {
       const res = await api.post('/enquiries', form);
@@ -179,7 +180,7 @@ export default function EnquiriesPage() {
       }
       toast.success('Enquiry created');
       setDialogOpen(false);
-      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', sample_number: '' });
+      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', team: '', notes: '', sample_number: '' });
       setImageFile(null);
       fetchData();
     } catch (err) {
@@ -190,8 +191,8 @@ export default function EnquiriesPage() {
   };
 
   const handleBulkCreate = async () => {
-    if (!form.customer_name || !form.fabric_type || !form.department || bulkFiles.length === 0) {
-      toast.error('Select customer, fabric type, department and at least one image');
+    if (!form.customer_name || !form.fabric_type || !form.department || !form.team || bulkFiles.length === 0) {
+      toast.error('Select customer, fabric type, department, team and at least one image');
       return;
     }
     setBulkCreating(true);
@@ -201,6 +202,7 @@ export default function EnquiriesPage() {
       fd.append('fabric_type', form.fabric_type);
       fd.append('style_no', form.style_no || '');
       fd.append('department', form.department || '');
+      fd.append('team', form.team || '');
       fd.append('notes', form.notes || '');
       fd.append('sample_number', form.sample_number || '');
       for (const f of bulkFiles) { fd.append('files', f); }
@@ -209,7 +211,7 @@ export default function EnquiriesPage() {
       setDialogOpen(false);
       setBulkMode(false);
       setBulkFiles([]);
-      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', notes: '', sample_number: '' });
+      setForm({ customer_name: '', fabric_type: '', style_no: '', department: '', team: '', notes: '', sample_number: '' });
       fetchData();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Bulk creation failed');
@@ -331,6 +333,7 @@ export default function EnquiriesPage() {
                     <SelectContent>{departments.map(d => <SelectItem key={d.id || d.name} value={d.name}>{d.name}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
+                <TeamSelect value={form.team} onChange={v => setForm({ ...form, team: v })} testId="enquiry-team-select" />
                 <div className="space-y-2">
                   <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Sample No.</Label>
                   <Input value={form.sample_number} onChange={e => setForm({ ...form, sample_number: e.target.value })} data-testid="enquiry-sample-number-input" placeholder="Enter sample number" className="border-zinc-200" />
@@ -460,6 +463,7 @@ export default function EnquiriesPage() {
                   <p className="text-xs text-zinc-500 truncate">{enq.fabric_type} · {enq.style_no || 'No style'}</p>
                   <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                     {enq.department && <Badge className="rounded-sm text-[9px] bg-zinc-100 text-zinc-600">{enq.department}</Badge>}
+                    {enq.team && <Badge className="rounded-sm text-[9px] bg-zinc-900 text-white" data-testid={`enquiry-team-${enq.id}`}>{enq.team}</Badge>}
                     {visibleStages.slice(0, 2).map(s => {
                       const val = getStageDisplay(enq, s.id);
                       return val ? <Badge key={s.id} className="rounded-sm text-[9px]" style={{ backgroundColor: s.color + '15', color: s.color, border: `1px solid ${s.color}30` }}>{s.name}: {val}</Badge> : null;

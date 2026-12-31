@@ -247,6 +247,7 @@ class EnquiryCreate(BaseModel):
     fabric_received: str = "no"
     qty_received: str = ""
     sample_number: str = ""
+    team: str = ""
     stage_values: Dict[str, Any] = {}
 
 class EnquiryUpdate(BaseModel):
@@ -262,6 +263,7 @@ class EnquiryUpdate(BaseModel):
     fabric_received: Optional[str] = None
     qty_received: Optional[str] = None
     sample_number: Optional[str] = None
+    team: Optional[str] = None
     stage_values: Optional[Dict[str, Any]] = None
     image_path: Optional[str] = None
 
@@ -289,13 +291,11 @@ class DepartmentHierarchyUpdate(BaseModel):
 
 class CustomerCreate(BaseModel):
     name: str
-    team: str = ""
     whatsapp: str = ""
     sales_users: List[str] = []
 
 class CustomerUpdate(BaseModel):
     name: Optional[str] = None
-    team: Optional[str] = None
     whatsapp: Optional[str] = None
     sales_users: Optional[List[str]] = None
 
@@ -948,6 +948,7 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
     user = await get_current_user(request)
     if not req.customer_name.strip() or not req.fabric_type.strip() or not (req.department or "").strip():
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    await _check_team(req.team)
     check_customer(await customer_scope(db, user), req.customer_name)
     enquiry_id = secrets.token_hex(12)
     now = datetime.now(timezone.utc).isoformat()
@@ -963,6 +964,7 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
         "fabric_received": req.fabric_received,
         "qty_received": req.qty_received,
         "sample_number": req.sample_number,
+        "team": req.team.strip(),
         "stage_values": req.stage_values,
         "status": "open",
         "created_by": user["_id"], "created_by_name": user["name"],
@@ -981,10 +983,11 @@ async def create_enquiry(req: EnquiryCreate, request: Request):
     return {k: v for k, v in enquiry_doc.items() if k != "_id"}
 
 @api_router.post("/enquiries/bulk")
-async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File(...), customer_name: str = Form(...), fabric_type: str = Form(...), style_no: str = Form(""), department: str = Form(""), notes: str = Form(""), fabric_received: str = Form("no"), qty_received: str = Form(""), sample_number: str = Form("")):
+async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File(...), customer_name: str = Form(...), fabric_type: str = Form(...), style_no: str = Form(""), department: str = Form(""), notes: str = Form(""), fabric_received: str = Form("no"), qty_received: str = Form(""), sample_number: str = Form(""), team: str = Form("")):
     user = await get_current_user(request)
     if not customer_name.strip() or not fabric_type.strip() or not department.strip():
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    await _check_team(team)
     check_customer(await customer_scope(db, user), customer_name)
     now = datetime.now(timezone.utc).isoformat()
     local_dir = local_storage.uploads_dir()
@@ -1025,7 +1028,7 @@ async def bulk_create_enquiries(request: Request, files: List[UploadFile] = File
             "department": department or user.get("department", ""),
             "notes": notes, "rate": "", "po_no": "", "po_del_date": "",
             "fabric_received": fabric_received, "qty_received": qty_received,
-            "sample_number": sample_number, "stage_values": {},
+            "sample_number": sample_number, "stage_values": {}, "team": team.strip(),
             "status": "open",
             "created_by": user["_id"], "created_by_name": user["name"],
             "created_at": now, "updated_at": now
@@ -1115,6 +1118,8 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     req_dict = req.model_dump(exclude_unset=True)
     if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("customer_name", "fabric_type", "department")):
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
+    if "team" in req_dict:
+        await _check_team(req_dict["team"])
     if "customer_name" in req_dict:
         check_customer(await customer_scope(db, user), req_dict["customer_name"])
     now = datetime.now(timezone.utc).isoformat()
@@ -1479,10 +1484,9 @@ async def create_customer(req: CustomerCreate, request: Request):
     existing = await db.customers.find_one({"name": req.name})
     if existing:
         raise HTTPException(status_code=400, detail="Customer already exists")
-    await _check_team(req.team)
     cust_id = secrets.token_hex(12)
     sales_users = req.sales_users if user.get("role") == "admin" else ([str(user["_id"])] if user.get("role") == "sales" else [])
-    doc = {"id": cust_id, "name": req.name, "team": req.team, "whatsapp": req.whatsapp.strip(), "sales_users": sales_users, "created_at": datetime.now(timezone.utc).isoformat()}
+    doc = {"id": cust_id, "name": req.name, "whatsapp": req.whatsapp.strip(), "sales_users": sales_users, "created_at": datetime.now(timezone.utc).isoformat()}
     await db.customers.insert_one(doc)
     return {k: v for k, v in doc.items() if k != "_id"}
 
@@ -1494,8 +1498,6 @@ async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
         raise HTTPException(status_code=403, detail="Only admin can assign sales persons")
     if not update_data:
         raise HTTPException(status_code=400, detail="No fields to update")
-    if "team" in update_data:
-        await _check_team(update_data["team"])
     old = await db.customers.find_one({"id": cust_id}, {"_id": 0})
     if not old:
         raise HTTPException(status_code=404, detail="Customer not found")
@@ -1511,8 +1513,8 @@ async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
 
 
 async def _check_team(team):
-    if not team:
-        return
+    if not (team or "").strip():
+        raise HTTPException(status_code=400, detail="Team is required")
     s = await db.pp_settings.find_one({"_id": "main"}, {"_id": 0, "teams": 1})
     from print_plan import SETTINGS_DEFAULTS
     names = [t["name"] for t in (s or {}).get("teams") or SETTINGS_DEFAULTS["teams"]]
@@ -2248,6 +2250,11 @@ async def startup():
     asyncio.create_task(_roll_forward_loop())
     # Promised stage dates were retired: clear any saved ones (idempotent).
     await db.enquiries.update_many({"stage_promises": {"$exists": True}}, {"$unset": {"stage_promises": ""}})
+    # Team moved from customer master to enquiry: copy once, then drop from customers.
+    async for c in db.customers.find({"team": {"$nin": ["", None]}}, {"_id": 0, "name": 1, "team": 1}):
+        await db.enquiries.update_many({"customer_name": c["name"], "team": {"$in": ["", None]}}, {"$set": {"team": c["team"]}})
+        await db.enquiries.update_many({"customer_name": c["name"], "team": {"$exists": False}}, {"$set": {"team": c["team"]}})
+    await db.customers.update_many({"team": {"$exists": True}}, {"$unset": {"team": ""}})
     await db.enquiry_history.delete_many({"type": "promise"})
     if "user_id_1_date_1_customer_name_1" in await db.day_commitments.index_information():
         await db.day_commitments.drop_index("user_id_1_date_1_customer_name_1")

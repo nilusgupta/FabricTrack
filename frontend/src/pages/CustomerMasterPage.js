@@ -25,9 +25,7 @@ export default function CustomerMasterPage() {
   const [salesFilter, setSalesFilter] = useState('');
   useEffect(() => { if (isAdmin) api.get('/users').then(r => setSalesUsers(r.data.filter(u => u.role === 'sales' && u.is_active !== false))).catch(() => {}); }, [isAdmin]);
   const salesName = Object.fromEntries(salesUsers.map(u => [u._id, u.name]));
-  const [form, setForm] = useState({ name: '', team: '', whatsapp: '', sales_users: [] });
-  const [teams, setTeams] = useState([]);
-  useEffect(() => { api.get('/pp/settings').then(r => setTeams(r.data.teams.map(t => t.name))).catch(() => {}); }, []);
+  const [form, setForm] = useState({ name: '', whatsapp: '', sales_users: [] });
   const [search, setSearch] = useState('');
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [saving, setSaving] = useState(false);
@@ -42,8 +40,8 @@ export default function CustomerMasterPage() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  const openCreate = () => { setEditItem(null); setForm({ name: '', team: '', whatsapp: '', sales_users: [] }); setDialogOpen(true); };
-  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, team: c.team || '', whatsapp: c.whatsapp || '', sales_users: c.sales_users || [] }); setDialogOpen(true); };
+  const openCreate = () => { setEditItem(null); setForm({ name: '', whatsapp: '', sales_users: [] }); setDialogOpen(true); };
+  const openEdit = (c) => { setEditItem(c); setForm({ name: c.name, whatsapp: c.whatsapp || '', sales_users: c.sales_users || [] }); setDialogOpen(true); };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -51,7 +49,7 @@ export default function CustomerMasterPage() {
     setSaving(true);
     try {
       if (editItem) {
-        await api.put(`/customers/${editItem.id}`, isAdmin ? form : { name: form.name, team: form.team, whatsapp: form.whatsapp });
+        await api.put(`/customers/${editItem.id}`, isAdmin ? form : { name: form.name, whatsapp: form.whatsapp });
         toast.success('Customer updated');
       } else {
         await api.post('/customers', form);
@@ -108,13 +106,6 @@ export default function CustomerMasterPage() {
                 <Input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} required data-testid="customer-name-input" className="border-zinc-200" placeholder="Customer name" />
               </div>
               <div className="space-y-2">
-                <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Order team</Label>
-                <select value={form.team} onChange={e => setForm({ ...form, team: e.target.value })} data-testid="customer-team-select" className="w-full h-9 border border-zinc-200 rounded-md text-sm px-2 bg-white">
-                  <option value="">No team</option>
-                  {teams.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </div>
-              <div className="space-y-2">
                 <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">WhatsApp number</Label>
                 <Input value={form.whatsapp} onChange={e => setForm({ ...form, whatsapp: e.target.value })} placeholder="e.g. 9876543210" data-testid="customer-whatsapp-input" className="border-zinc-200" />
               </div>
@@ -147,7 +138,6 @@ export default function CustomerMasterPage() {
             <TableHeader>
               <TableRow className="bg-zinc-50 hover:bg-zinc-50">
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Name</TableHead>
-                <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Team</TableHead>
                 {isAdmin && <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Sales persons</TableHead>}
                 <TableHead className="text-xs font-semibold uppercase tracking-wide text-zinc-500 w-[100px]">Actions</TableHead>
               </TableRow>
@@ -161,7 +151,6 @@ export default function CustomerMasterPage() {
                 visibleCustomers.map(c => (
                   <TableRow key={c.id} data-testid={`customer-row-${c.id}`}>
                     <TableCell className="font-medium text-zinc-900">{c.name}</TableCell>
-                    <TableCell className="text-zinc-600 text-sm" data-testid={`customer-team-${c.id}`}>{c.team || '—'}</TableCell>
                     {isAdmin && <TableCell className="text-zinc-600 text-sm" data-testid={`customer-sales-${c.id}`}>{(c.sales_users || []).map(id => salesName[id]).filter(Boolean).join(', ') || '—'}</TableCell>}
                     <TableCell>
                       <div className="flex gap-1">
