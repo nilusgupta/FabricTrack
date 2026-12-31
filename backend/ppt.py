@@ -584,6 +584,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             start = max(today, (_op_end(prev) + _lead(machines, prev)) if prev and _op_end(prev) else today)
             old_end = job.get("projected_end", "")
             await _schedule(job, i, start)
+            op = job["ops"][i]
+            op["pushed_from"], op["pushed_on"] = first, today.isoformat()
+            op["pushed_count"] = op.get("pushed_count", 0) + 1
             job.setdefault("change_log", []).append({"field": "Plan", "old": f"{machines.get(job['ops'][i]['machine_id'], {}).get('name', 'Stage')} from {first}",
                                                      "new": f"moved to {start.isoformat()} (not marked done)", "by": by, "at": _now(), "via": "Auto push"})
             await _save(job)
@@ -1057,6 +1060,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
                             "op_id": op["id"], "seq": op["seq"], "total_ops": len(job["ops"]),
                             "machine_id": op["machine_id"], "date": p["date"], "metres": p["metres"],
                             "status": op["status"], "actual_metres": op.get("actual_metres", 0),
+                            "pushed_from": op.get("pushed_from", "") if op["status"] != "done" else "", "pushed_count": op.get("pushed_count", 0),
                             "remarks": op.get("remarks", ""), "done_date": op.get("done_date", ""), "due_date": job.get("due_date", ""),
                         })
         return items

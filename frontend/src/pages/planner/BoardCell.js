@@ -1,6 +1,6 @@
 import EnquiryThumbnail from '../enquiries/EnquiryThumbnail';
 import React, { useState } from 'react';
-import { loadTone } from './plannerUtils';
+import { loadTone, fmtDay } from './plannerUtils';
 
 const CHIP = {
   planned: 'bg-white border-zinc-300',
@@ -26,6 +26,7 @@ const Chip = ({ it, onOpen }) => (
     </div>
     <div className="text-zinc-500 tabular-nums">{it.metres} m · {it.seq + 1}/{it.total_ops}</div>
     {it.lot_no && <div className="text-zinc-700 font-medium truncate" data-testid={`board-chip-lot-${it.op_id}`}>Lot {it.lot_no}</div>}
+    {it.pushed_from && <div className="text-amber-700 font-semibold truncate text-[9px]" data-testid={`board-chip-pushed-${it.op_id}`}>Pushed from {fmtDay(it.pushed_from)}</div>}
     {it.team && <div className="mt-0.5"><span className="inline-block max-w-full truncate px-1 rounded-sm bg-zinc-900 text-white text-[9px] font-semibold" data-testid={`board-chip-team-${it.op_id}`}>{it.team}</span></div>}
   </div>
 );
