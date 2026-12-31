@@ -19,6 +19,10 @@ SETTINGS_DEFAULTS = {
 ROLES = ["", "pretreat", "printer", "steamer", "washer", "stenter"]
 
 
+
+def _ist_today() -> date:
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+
 def speed_capacity(settings, speed, ends):
     return round(speed * 60 * settings["running_hours"] * settings["efficiency"] * max(ends or 1, 1))
 
@@ -248,7 +252,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         return lots, by_lot
 
     async def lot_views():
-        s, teams, today = await settings(), await team_map(), date.today()
+        s, teams, today = await settings(), await team_map(), _ist_today()
         lots, by_lot = await load_all()
         return [lot_view(l, by_lot.get(l["id"], []), s, teams, today) for l in lots], by_lot, teams
 
@@ -352,7 +356,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         if enquiry_id:
             views = [v for v in views if v.get("enquiry_id") == enquiry_id]
             for v in views:
-                nxt = await db.pp_runs.find_one({"group_key": v["group_key"], "actual_meters": None, "date": {"$gte": date.today().isoformat()}},
+                nxt = await db.pp_runs.find_one({"group_key": v["group_key"], "actual_meters": None, "date": {"$gte": _ist_today().isoformat()}},
                                                 {"_id": 0, "date": 1}, sort=[("date", 1)])
                 v["next_run_date"] = nxt["date"] if nxt else ""
                 v["designs"] = [design_view(d, v, {}) for d in await db.pp_designs.find({"lot_id": v["id"]}, {"_id": 0}).to_list(500)]
@@ -461,7 +465,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         mnames = {m["id"]: m["name"] async for m in db.ppt_machines.find({}, {"_id": 0, "id": 1, "name": 1})}
         eids = list({v["enquiry_id"] for v in views if v.get("enquiry_id")})
         imgs = {e["id"]: e.get("image_path", "") for e in await db.enquiries.find({"id": {"$in": eids}}, {"_id": 0, "id": 1, "image_path": 1}).to_list(len(eids) or 1)}
-        today = date.today()
+        today = _ist_today()
         for v in views:
             j = jobs.get(v["id"])
             v["line_job_id"], v["line_job_no"] = (j["id"], j["job_no"]) if j else ("", "")
@@ -602,7 +606,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             for d in designs:
                 jobs[d["id"]] = await ppt_router.make_job(JobIn(
                     design_no=d["design_no"], customer_name=party, fabric_type=d["quality"], colourways=d["colourway"],
-                    metres=d["order_meters"], start_date=date.today().isoformat(), due_date=delivery, priority="normal",
+                    metres=d["order_meters"], start_date=_ist_today().isoformat(), due_date=delivery, priority="normal",
                     remarks=f"PO {po_no}", enquiry_id=d["enquiry_id"], design_id=d["id"], plan_backward=True,
                     template_id=route_id, route_name=route_name, route=route), user)
         others = {eid: enqs[eid].get("enquiry_number", "") for eid in eids}
@@ -632,7 +636,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     async def grey_alerts(request: Request, days: int = 3):
         # Awaiting-grey designs whose line job starts within `days` (or already should have).
         await get_current_user(request)
-        today = date.today()
+        today = _ist_today()
         limit = (today + timedelta(days=days)).isoformat()
         designs = {d["id"]: d for d in await db.pp_designs.find({"lot_id": ""}, {"_id": 0}).to_list(5000)}
         out = []
@@ -695,7 +699,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         check_customer(names, (enqs[0].get("customer_name") if enqs else designs[0].get("party")))
         jobs = await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(2000)
         mnames = {m["id"]: m["name"] async for m in db.ppt_machines.find({}, {"_id": 0, "id": 1, "name": 1})}
-        today = date.today()
+        today = _ist_today()
         by_design = {}
         for j in jobs:
             _job_summary(j, today)
@@ -730,7 +734,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     async def po_delivery(po_no: str, body: PoDeliveryIn, request: Request):
         # New delivery date for the whole PO: orders, enquiries and every line job re-planned back from it.
         user = await get_current_user(request)
-        if _d(body.delivery_date) < date.today():
+        if _d(body.delivery_date) < _ist_today():
             raise HTTPException(status_code=400, detail="Delivery date can't be in the past")
         due = _d(body.delivery_date).isoformat()
         rx, enqs = await _po_enquiries(po_no)
@@ -754,7 +758,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
             raise HTTPException(status_code=400, detail="status must be open, late or all")
         designs = await db.pp_designs.find({"po_no": {"$nin": ["", None]}}, {"_id": 0}).to_list(10000)
         jobs = {j["design_id"]: j for j in await db.ppt_jobs.find({"design_id": {"$in": [d["id"] for d in designs]}}, {"_id": 0}).to_list(10000)}
-        today = date.today()
+        today = _ist_today()
         for j in jobs.values():
             _job_summary(j, today)
         groups = {}
@@ -812,7 +816,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         wb = Workbook()
         ws = wb.active
         ws.title = "PO list"
-        ws.append([f"PO list ({status}) – {date.today().strftime('%d %b %Y')}"])
+        ws.append([f"PO list ({status}) – {_ist_today().strftime('%d %b %Y')}"])
         ws["A1"].font = Font(bold=True, size=14)
         ws.append([])
         ws.append(["PO", "Customer", "Team", "Quality", "Enquiries", "Designs", "Metres", "Delivery", "Days left", "Overall ETA", "Line jobs done", "Status"])
@@ -832,7 +836,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         wb.save(buf)
         buf.seek(0)
         return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                 headers={"Content-Disposition": f'attachment; filename="po-list-{status}-{date.today().isoformat()}.xlsx"'})
+                                 headers={"Content-Disposition": f'attachment; filename="po-list-{status}-{_ist_today().isoformat()}.xlsx"'})
 
     @router.post("/po/{po_no:path}/reverse")
     async def reverse_whole_po(po_no: str, request: Request):
@@ -890,7 +894,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         else:
             data.pop("lot_id", None)
         if "printed_meters" in data and "print_date" not in data and data["printed_meters"] > 0:
-            data["print_date"] = date.today().isoformat()
+            data["print_date"] = _ist_today().isoformat()
         res = await db.pp_designs.update_one({"id": design_id}, {"$set": data})
         if not res.matched_count:
             raise HTTPException(status_code=404, detail="Design not found")
@@ -908,7 +912,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         s = await settings()
         pr = await printer_info(s)
         dv = await design_views()
-        today = date.today()
+        today = _ist_today()
         open_runs = await db.pp_runs.find({"actual_meters": None}, {"_id": 0, "group_key": 1, "planned_meters": 1}).to_list(5000)
         planned: Dict[str, float] = {}
         for r in open_runs:
@@ -971,7 +975,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         await get_current_user(request)
         s = await settings()
         pr = await printer_info(s)
-        today = date.today()
+        today = _ist_today()
         rows = [d for d in await design_views() if d["group_key"] == key and d["lot_ready"] and d["balance"] > 0]
         rows.sort(key=lambda d: (not (d["delivery_date"] and _d(d["delivery_date"]) < today),
                                  d["delivery_date"] or "9999", d["priority"] != "High", d["lot_no"], d["design_no"]))
@@ -1211,7 +1215,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
     @router.get("/teams")
     async def team_report(request: Request, month: Optional[str] = None):
         await get_current_user(request)
-        month = month or date.today().strftime("%Y-%m")
+        month = month or _ist_today().strftime("%Y-%m")
         s = await settings()
         views, by_lot, teams = await lot_views()
         dv = await design_views([v for v in views], by_lot, teams)
@@ -1290,7 +1294,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         grp = await compute_groups()
         views, by_lot, teams = await lot_views()
         dv = await design_views(views, by_lot, teams)
-        month = date.today().strftime("%Y-%m")
+        month = _ist_today().strftime("%Y-%m")
         printed, reprint, gap = await month_sums(month)
         pm, rm = sum(printed.values()), sum(reprint.values())
         openl = [v for v in views if v["status"] != "Dispatched"]

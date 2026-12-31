@@ -80,7 +80,7 @@ class OpUpdate(BaseModel):
 def _op_log(op) -> List[Dict]:
     log = op.get("actual_log")
     if log is None and op.get("actual_metres"):
-        when = (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
+        when = (op.get("updated_at") or "")[:10] or (_op_end(op) or _ist_today()).isoformat()
         return [{"id": "legacy", "date": when, "metres": op["actual_metres"]}]
     for i, e in enumerate(log or []):
         e.setdefault("id", f"e{i}")
@@ -282,7 +282,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         holidays = await _holiday_map()
         ops = job["ops"][from_seq:]
         loads = await _loads({o["id"] for o in ops})
-        floor = max(date.today(), _d(job["start_date"]))
+        floor = max(_ist_today(), _d(job["start_date"]))
         if from_seq > 0 and _op_end(job["ops"][from_seq - 1]):
             floor = max(floor, _op_end(job["ops"][from_seq - 1]) + _lead(machines, job["ops"][from_seq - 1]))
         latest = _d(job["due_date"])
@@ -323,7 +323,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     async def _save(job):
         job["updated_at"] = _now()
-        _job_summary(job, date.today())
+        _job_summary(job, _ist_today())
         await db.ppt_jobs.replace_one({"id": job["id"]}, job)
         return job
 
@@ -388,7 +388,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             if search.strip().lstrip("#").isdigit():
                 q["$or"].append({"enquiry_number": int(search.strip().lstrip("#"))})
         jobs = await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000))
-        today = date.today()
+        today = _ist_today()
         jobs = [_job_summary(j, today) for j in jobs]
         if enquiry_id:
             names = {m["id"]: m["name"] for m in await _machines()}
@@ -403,7 +403,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/jobs/{job_id}")
     async def get_job(job_id: str, request: Request):
         names = await customer_scope(db, await get_current_user(request))
-        job = _job_summary(await _get_job(job_id), date.today())
+        job = _job_summary(await _get_job(job_id), _ist_today())
         if names is not None and job.get("customer_name") not in names:
             raise HTTPException(status_code=403, detail="This customer is not assigned to you")
         for o in job["ops"]:
@@ -447,7 +447,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if body.plan_backward and body.due_date:
             job["plan_mode"] = "backward" if await _schedule_backward(job) else "backward_failed"
             if job["plan_mode"] == "backward_failed":
-                job["start_date"] = max(_d(body.start_date), date.today()).isoformat()
+                job["start_date"] = max(_d(body.start_date), _ist_today()).isoformat()
                 await _schedule(job)
         else:
             await _schedule(job)
@@ -459,7 +459,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         except DuplicateKeyError:
             raise HTTPException(status_code=409, detail="This design already has a line job")
         job.pop("_id", None)
-        return _job_summary(job, date.today())
+        return _job_summary(job, _ist_today())
 
     @router.put("/jobs/{job_id}")
     async def update_job(job_id: str, body: JobUpdate, request: Request):
@@ -474,8 +474,8 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await _date_old_done(job)
         first_open = next((i for i, o in enumerate(job["ops"]) if o["status"] != "done" and not (job.get("source") == "print_run" and i == 0)), None)
         if first_open is None:
-            return _job_summary(job, date.today())
-        today = date.today()
+            return _job_summary(job, _ist_today())
+        today = _ist_today()
         earliest = max(_d(job["start_date"]), today)
         prev_end = _op_end(job["ops"][first_open - 1]) if first_open > 0 else None
         if prev_end:
@@ -510,9 +510,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             job["plan_mode"] = "backward"
             return True
         job["plan_mode"] = "backward_failed"
-        await _schedule(job, last_started + 1, max(date.today(), _d(job["start_date"]),
+        await _schedule(job, last_started + 1, max(_ist_today(), _d(job["start_date"]),
                         (_op_end(ops[last_started]) + _lead({m["id"]: m for m in await _machines()}, ops[last_started]))
-                        if last_started >= 0 and _op_end(ops[last_started]) else date.today()))
+                        if last_started >= 0 and _op_end(ops[last_started]) else _ist_today()))
         return True
 
     async def set_due_and_replan(job_id, due, user, via):
@@ -548,12 +548,12 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             if body.status != "done" and op.pop("done_date", None):
                 op["planned"] = op.pop("planned_orig", op.get("planned", []))
         if body.actual_metres is not None:
-            when = _d(body.log_date).isoformat() if body.log_date else date.today().isoformat()
+            when = _d(body.log_date).isoformat() if body.log_date else _ist_today().isoformat()
             op["actual_log"] = [{"id": secrets.token_hex(4), "date": when, "metres": body.actual_metres, "by": user.get("name", "")}] if body.actual_metres else []
             op["actual_metres"] = body.actual_metres
         if body.log_metres is not None:
-            log_day = _d(body.log_date) if body.log_date else date.today()
-            if log_day > date.today():
+            log_day = _d(body.log_date) if body.log_date else _ist_today()
+            if log_day > _ist_today():
                 raise HTTPException(status_code=400, detail="Output can't be logged for a future date")
             log = _op_log(op)
             log.append({"id": secrets.token_hex(4), "date": log_day.isoformat(), "metres": body.log_metres, "by": user.get("name", "")})
@@ -563,7 +563,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             op["remarks"] = body.remarks
         op["updated_at"], op["updated_by"] = _now(), user.get("name", "")
         if mark_done:
-            await _finish_op(job, op, _d(body.done_date) if body.done_date else date.today())
+            await _finish_op(job, op, _d(body.done_date) if body.done_date else _ist_today())
         return await _save(job)
 
     async def roll_forward(by="System"):
@@ -572,12 +572,18 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         machines = {m["id"]: m for m in await _machines()}
         todo = []
         async for job in db.ppt_jobs.find({"status": {"$in": ["planned", "in_progress"]}}, {"_id": 0}):
-            i = next((k for k, o in enumerate(job["ops"]) if o["status"] != "done"), None)
-            if i is None or job["ops"][i]["status"] not in ("planned", "in_progress"):
-                continue
-            days = [p["date"] for p in job["ops"][i].get("planned", [])]
-            if days and min(days) < today.isoformat():
-                todo.append((min(days), i, job))
+            # First unfinished stage that still has work planned on an earlier day (unplanned stages are skipped).
+            for i, o in enumerate(job["ops"]):
+                if o["status"] == "done":
+                    continue
+                if o["status"] not in ("planned", "in_progress"):
+                    break
+                days = [p["date"] for p in o.get("planned", [])]
+                if days and min(days) < today.isoformat():
+                    todo.append((min(days), i, job))
+                    break
+                if days:
+                    break
         moved = []
         for first, i, job in sorted(todo, key=lambda t: t[0]):  # oldest first gets capacity first
             prev = job["ops"][i - 1] if i else None
@@ -633,9 +639,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return await roll_forward(user.get("name", "admin"))
 
     async def roll_forward_daily():
-        s = await db.pp_settings.find_one({"_id": "main"}, {"last_roll_forward": 1}) or {}
-        if s.get("last_roll_forward") != _ist_today().isoformat():
-            await roll_forward()
+        await roll_forward()  # idempotent: only stages still planned on past days move
 
     async def backfill_pushed():
         # Jobs auto-pushed before the "Pushed from" marker existed: rebuild it from change history.
@@ -669,14 +673,14 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             if op["status"] != "done" or op.get("done_date") or (job.get("source") == "print_run" and op["seq"] == 0):
                 continue
             logs = [e["date"] for e in _op_log(op) if e.get("date")]
-            when = max(logs) if logs else (op.get("updated_at") or "")[:10] or (_op_end(op) or date.today()).isoformat()
-            await _finish_op(job, op, min(_d(when), date.today()))
+            when = max(logs) if logs else (op.get("updated_at") or "")[:10] or (_op_end(op) or _ist_today()).isoformat()
+            await _finish_op(job, op, min(_d(when), _ist_today()))
             n += 1
         return n
 
     async def _finish_op(job, op, done_day: date):
         # Done stage shows its real finish date; the next planned stages move to follow it.
-        if done_day > date.today():
+        if done_day > _ist_today():
             raise HTTPException(status_code=400, detail="Done date can't be in the future")
         op.setdefault("planned_orig", op.get("planned", []))
         op["planned"] = [{"date": done_day.isoformat(), "metres": op.get("actual_metres") or job["metres"]}]
@@ -686,7 +690,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         nxt = op["seq"] + 1
         if nxt < len(job["ops"]) and job["ops"][nxt]["status"] == "planned":
             ready = done_day + _lead({m["id"]: m for m in await _machines()}, op)
-            await _schedule(job, nxt, max(ready, date.today()))
+            await _schedule(job, nxt, max(ready, _ist_today()))
 
     @router.delete("/jobs/{job_id}/ops/{op_id}/log/{entry_id}")
     async def delete_log(job_id: str, op_id: str, entry_id: str, request: Request):
@@ -750,7 +754,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/reports/line-stages")
     async def line_stage_report(request: Request, day: Optional[str] = None):
         names = await customer_scope(db, await get_current_user(request))
-        today = _d(day) if day else date.today()
+        today = _d(day) if day else _ist_today()
         soon = today + timedelta(days=3)
         machines = await _machines(active_only=True)
         out = {m["id"]: {"machine_id": m["id"], "machine_name": m["name"], "responsible_users": m.get("responsible_users", []),
@@ -862,9 +866,9 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         for i, o in enumerate(job["ops"]):
             o["seq"] = i
         prev = job["ops"][keep - 1] if keep else None
-        first = max(date.today(), _d(job["start_date"]))
+        first = max(_ist_today(), _d(job["start_date"]))
         if prev and _op_end(prev):
-            end = min(_op_end(prev), date.today()) if prev["status"] == "done" else _op_end(prev)
+            end = min(_op_end(prev), _ist_today()) if prev["status"] == "done" else _op_end(prev)
             first = max(first, end + _lead(machines, prev))
         await _schedule(job, keep, first, exclude_ids=old_ids)
         job["plan_mode"] = ""
