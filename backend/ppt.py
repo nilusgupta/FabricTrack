@@ -1074,7 +1074,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def _daily(day: str, names=None):
         d = _d(day)
         machines = await _machines()
-        items = await _allocations(d, d, names)
+        items = [it for it in await _allocations(d, d, names) if it["status"] != "done"]  # done work leaves the sheet
         by_m = {m["id"]: {**m, "items": [], "load": 0} for m in machines}
         for it in items:
             m = by_m.get(it["machine_id"])
@@ -1087,6 +1087,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     @router.get("/daily")
     async def daily(request: Request, day: str = Query(...), team: Optional[str] = None):
+        await roll_forward_daily()  # make sure yesterday's unfinished stages are already on today
         return await _daily(day, await customer_scope(db, await get_current_user(request), team))
 
     @router.get("/daily/export")
