@@ -586,7 +586,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             await _save(job)
             moved.append({"job_id": job["id"], "job_no": job["job_no"], "design_no": job.get("design_no", ""), "customer_name": job.get("customer_name", ""),
                           "enquiry_number": job.get("enquiry_number", ""), "enquiry_id": job.get("enquiry_id", ""), "image_path": job.get("image_path", ""),
-                          "stage": machines.get(job["ops"][i]["machine_id"], {}).get("name", ""), "from": first, "to": start.isoformat(),
+                          "op_id": job["ops"][i]["id"], "stage": machines.get(job["ops"][i]["machine_id"], {}).get("name", ""), "from": first, "to": start.isoformat(),
                           "old_end": old_end, "new_end": job["projected_end"], "due_date": job.get("due_date", ""), "is_late": job.get("is_late", False)})
         await db.pp_settings.update_one({"_id": "main"}, {"$set": {"last_roll_forward": today.isoformat()}}, upsert=True)
         if moved:
@@ -596,9 +596,29 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     @router.get("/moved-today")
     async def moved_today(request: Request, team: Optional[str] = None):
         names = await customer_scope(db, await get_current_user(request), team)
-        log = await db.ppt_roll_log.find_one({"date": _ist_today().isoformat()}, {"_id": 0}) or {"moved": []}
+        today = _ist_today()
+        log = await db.ppt_roll_log.find_one({"date": today.isoformat()}, {"_id": 0}) or {"moved": []}
         rows = [m for m in log["moved"] if names is None or m.get("customer_name") in names]
-        return {"date": _ist_today().isoformat(), "moved": await _fresh_images(rows)}
+        jobs = {j["id"]: j async for j in db.ppt_jobs.find({"id": {"$in": [m["job_id"] for m in rows]}}, {"_id": 0, "id": 1, "status": 1, "ops": 1})}
+        machine_names = {m["id"]: m["name"] for m in await _machines()}
+
+        def still_open(m):  # hide jobs/stages marked done since the push
+            j = jobs.get(m["job_id"])
+            if not j or j["status"] == "completed":
+                return False
+            op = next((o for o in j["ops"] if o["id"] == m.get("op_id")), None) or next((o for o in j["ops"] if machine_names.get(o["machine_id"]) == m["stage"]), None)
+            return not op or op["status"] != "done"
+        rows = list({m["job_id"]: m for m in rows if still_open(m)}.values())  # latest push per job
+        # Streak: consecutive days (ending today) each job was pushed.
+        past = {l["date"]: {m["job_id"] for m in l["moved"]} async for l in db.ppt_roll_log.find(
+            {"date": {"$gte": (today - timedelta(days=60)).isoformat(), "$lt": today.isoformat()}}, {"_id": 0, "date": 1, "moved.job_id": 1})}
+        for m in rows:
+            n, d = 1, today - timedelta(days=1)
+            while m["job_id"] in past.get(d.isoformat(), ()):
+                n, d = n + 1, d - timedelta(days=1)
+            m["streak"] = n
+        rows.sort(key=lambda m: -m["streak"])
+        return {"date": today.isoformat(), "moved": await _fresh_images(rows)}
 
     @router.post("/jobs/roll-forward")
     async def roll_forward_now(request: Request):

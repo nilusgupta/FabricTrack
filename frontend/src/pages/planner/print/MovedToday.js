@@ -11,21 +11,24 @@ export const MovedToday = ({ team, refreshKey }) => {
   const [rows, setRows] = useState(null);
   useEffect(() => { api.get('/ppt/moved-today', { params: { team: team || undefined } }).then(r => setRows(r.data.moved)).catch(() => setRows([])); }, [team, refreshKey]);
   if (!rows) return null;
+  const stuck = rows.filter(m => m.streak >= 3).length;
   return (
     <div className="border border-amber-200 rounded-sm bg-white" data-testid="moved-today">
       <div className="px-4 py-2.5 border-b border-amber-100 flex items-center gap-2 bg-amber-50/60">
         <CalendarClock className="w-4 h-4 text-amber-700" />
         <span className="text-sm font-semibold">Moved today</span>
-        <span className="text-xs text-zinc-500" data-testid="moved-today-count">{rows.length} line job(s) pushed overnight – stage not marked done</span>
+        <span className="text-xs text-zinc-500" data-testid="moved-today-count">{rows.length} line job(s) pushed overnight and still not done</span>
+        {stuck > 0 && <span className="ml-auto text-[11px] font-semibold text-white bg-rose-600 rounded-sm px-2 py-0.5" data-testid="moved-today-stuck">{stuck} stuck 3+ days</span>}
       </div>
-      {!rows.length ? <p className="px-4 py-3 text-xs text-zinc-400" data-testid="moved-today-empty">Nothing was pushed today.</p> : (
+      {!rows.length ? <p className="px-4 py-3 text-xs text-zinc-400" data-testid="moved-today-empty">Nothing pushed today is still waiting.</p> : (
         <div className="overflow-x-auto max-h-80 overflow-y-auto">
           <table className="w-full">
             <thead className="bg-zinc-50 sticky top-0"><tr>{['Job', 'Design', 'Customer', 'Stage', 'Was planned', 'Moved to', 'End: old → new', 'Delivery'].map(h => <th key={h} className={TH}>{h}</th>)}</tr></thead>
             <tbody>
               {rows.map((m, i) => (
-                <tr key={`${m.job_id}-${i}`} className="border-t border-zinc-100" data-testid={`moved-row-${m.job_no}`}>
-                  <td className={`${TD} font-semibold`}>{m.enquiry_number ? <span className="text-zinc-500 font-normal">#{m.enquiry_number} · </span> : null}{m.job_no}</td>
+                <tr key={`${m.job_id}-${i}`} className={`border-t border-zinc-100 ${m.streak >= 3 ? 'bg-rose-50 border-l-4 border-l-rose-500' : ''}`} data-testid={`moved-row-${m.job_no}`}>
+                  <td className={`${TD} font-semibold`}>{m.enquiry_number ? <span className="text-zinc-500 font-normal">#{m.enquiry_number} · </span> : null}{m.job_no}
+                    {m.streak >= 2 && <span className={`ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm ${m.streak >= 3 ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-800'}`} data-testid={`moved-streak-${m.job_no}`} title="Pushed this many days in a row">{m.streak} days in a row</span>}</td>
                   <td className={TD}><div className="flex items-center gap-2">{m.image_path && <EnquiryThumbnail imagePath={m.image_path} />}{m.design_no || '—'}</div></td>
                   <td className={`${TD} truncate max-w-[160px]`}>{m.customer_name || '—'}</td>
                   <td className={TD}>{m.stage}</td>
