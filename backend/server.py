@@ -2249,6 +2249,7 @@ async def _roll_forward_loop():
 
 @app.on_event("startup")
 async def startup():
+    await ppt_router.backfill_pushed()
     asyncio.create_task(_roll_forward_loop())
     # Promised stage dates were retired: clear any saved ones (idempotent).
     await db.enquiries.update_many({"stage_promises": {"$exists": True}}, {"$unset": {"stage_promises": ""}})

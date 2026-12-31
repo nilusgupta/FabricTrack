@@ -637,7 +637,20 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         if s.get("last_roll_forward") != _ist_today().isoformat():
             await roll_forward()
 
+    async def backfill_pushed():
+        # Jobs auto-pushed before the "Pushed from" marker existed: rebuild it from change history.
+        async for job in db.ppt_jobs.find({"change_log.via": "Auto push", "status": {"$ne": "completed"}}, {"_id": 0}):
+            pushes = [c for c in job.get("change_log", []) if c.get("via") == "Auto push"]
+            op = next((o for o in job["ops"] if o["status"] != "done"), None)
+            if not op or op.get("pushed_from") or not pushes:
+                continue
+            first = str(pushes[-1].get("old", "")).rsplit(" from ", 1)[-1][:10]
+            if len(first) == 10:
+                await db.ppt_jobs.update_one({"id": job["id"], "ops.id": op["id"]}, {"$set": {
+                    "ops.$.pushed_from": first, "ops.$.pushed_on": str(pushes[-1].get("at", ""))[:10], "ops.$.pushed_count": len(pushes)}})
+
     router.roll_forward_daily = roll_forward_daily
+    router.backfill_pushed = backfill_pushed
 
     @router.post("/jobs/apply-done-dates")
     async def apply_done_dates(request: Request):
