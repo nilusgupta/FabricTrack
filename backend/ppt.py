@@ -1071,10 +1071,10 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         hol = await _holiday_map()
         return {"machines": machines, "days": day_list, "cells": cells, "holidays": {d: hol[d] for d in day_list if d in hol}}
 
-    async def _daily(day: str, names=None):
+    async def _daily(day: str, names=None, show_done=False):
         d = _d(day)
         machines = await _machines()
-        items = [it for it in await _allocations(d, d, names) if it["status"] != "done"]  # done work leaves the sheet
+        items = [it for it in await _allocations(d, d, names) if show_done or it["status"] != "done"]  # done work leaves the sheet unless asked
         by_m = {m["id"]: {**m, "items": [], "load": 0} for m in machines}
         for it in items:
             m = by_m.get(it["machine_id"])
@@ -1086,16 +1086,16 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         return [m for m in by_m.values() if m["is_active"] or m["items"]]
 
     @router.get("/daily")
-    async def daily(request: Request, day: str = Query(...), team: Optional[str] = None):
+    async def daily(request: Request, day: str = Query(...), team: Optional[str] = None, show_done: bool = False):
         await roll_forward_daily()  # make sure yesterday's unfinished stages are already on today
-        return await _daily(day, await customer_scope(db, await get_current_user(request), team))
+        return await _daily(day, await customer_scope(db, await get_current_user(request), team), show_done)
 
     @router.get("/daily/export")
-    async def daily_export(request: Request, day: str = Query(...), team: Optional[str] = None):
+    async def daily_export(request: Request, day: str = Query(...), team: Optional[str] = None, show_done: bool = False):
         names = await customer_scope(db, await get_current_user(request), team)
         from openpyxl import Workbook
         from openpyxl.styles import Font, PatternFill
-        data = await _daily(day, names)
+        data = await _daily(day, names, show_done)
         wb = Workbook()
         ws = wb.active
         ws.title = f"Plan {day}"

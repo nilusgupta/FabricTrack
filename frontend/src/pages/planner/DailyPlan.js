@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../lib/api';
 import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
+import { Switch } from '../../components/ui/switch';
 import { ChevronLeft, ChevronRight, Download, Printer, Search } from 'lucide-react';
 import { StatusPill } from './StatusPill';
 import { OpDialog } from './OpDialog';
@@ -28,7 +29,7 @@ const MachineBlock = ({ m, onOpen }) => {
         <div className="divide-y divide-zinc-100">
           {m.items.map(it => (
             <button key={it.op_id} type="button" onClick={() => onOpen(it)} data-testid={`daily-item-${it.op_id}`}
-              className="w-full text-left px-3 py-2 grid grid-cols-[1fr_auto] sm:grid-cols-[90px_1fr_110px_80px_90px] gap-x-3 gap-y-0.5 items-center text-xs hover:bg-amber-50/50 transition-colors">
+              className={`w-full text-left px-3 py-2 ${it.status === 'done' ? 'opacity-60 bg-emerald-50/40' : ''} grid grid-cols-[1fr_auto] sm:grid-cols-[90px_1fr_110px_80px_90px] gap-x-3 gap-y-0.5 items-center text-xs hover:bg-amber-50/50 transition-colors`}>
               <span className="font-mono text-zinc-500">{it.job_no}</span>
               <span className="min-w-0 flex items-center gap-2">{it.image_path && <span className="shrink-0" data-testid={`daily-item-thumb-${it.op_id}`}><EnquiryThumbnail imagePath={it.image_path} /></span>}<span className="truncate"><b className="text-zinc-800">{it.design_no}</b>{it.lot_no && <span className="ml-1 px-1 border border-zinc-300 rounded-sm text-[10px] font-semibold text-zinc-700" data-testid={`daily-item-lot-${it.op_id}`}>Lot {it.lot_no}</span>}{it.team && <span className="ml-1 px-1 rounded-sm bg-zinc-900 text-white text-[10px] font-semibold" data-testid={`daily-item-team-${it.op_id}`}>{it.team}</span>} <span className="text-zinc-500">· {it.customer_name || '—'} · {it.fabric_type || '—'}{it.colourways ? ` · ${it.colourways} cw` : ''}</span></span></span>
               <span className="tabular-nums text-zinc-700">{it.metres} m today{it.actual_metres ? <span className="block text-[10px] text-zinc-400">stage actual {it.actual_metres} m</span> : ''}</span>
@@ -47,6 +48,7 @@ export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
   const [data, setData] = useState([]);
   const [open, setOpen] = useState(null);
   const [q, setQ] = useState('');
+  const [showDone, setShowDone] = useState(false);
   const needle = q.trim().toLowerCase().replace(/^#/, '');
   const match = (it) => [it.job_no, it.design_no, it.lot_no, it.customer_name, it.team, it.fabric_type, it.enquiry_number].some(v => String(v ?? '').toLowerCase().includes(needle));
   const shown = needle ? data.map(m => ({ ...m, items: m.items.filter(match) })).filter(m => m.items.length) : data;
@@ -54,14 +56,14 @@ export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
   const reqId = useRef(0);
   const load = useCallback(async () => {
     const id = ++reqId.current;
-    const res = await api.get('/ppt/daily', { params: { day, team: team || undefined } });
+    const res = await api.get('/ppt/daily', { params: { day, team: team || undefined, show_done: showDone || undefined } });
     if (id === reqId.current) setData(res.data);
-  }, [day, team]);
+  }, [day, team, showDone]);
   useEffect(() => { load(); }, [load, refreshKey]);
 
   const exportXlsx = async () => {
     try {
-      const res = await api.get('/ppt/daily/export', { params: { day, team: team || undefined }, responseType: 'blob' });
+      const res = await api.get('/ppt/daily/export', { params: { day, team: team || undefined, show_done: showDone || undefined }, responseType: 'blob' });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement('a');
       a.href = url; a.download = `print-plan-${day}.xlsx`; a.click();
@@ -80,6 +82,9 @@ export default function DailyPlan({ machines, refreshKey, onChanged, team }) {
           <Search className="w-4 h-4 absolute left-2.5 top-2.5 text-zinc-400" />
           <Input placeholder="Search job, enquiry #, design, lot, customer…" value={q} onChange={e => setQ(e.target.value)} className="pl-8 h-9 w-72" data-testid="daily-search" />
         </div>
+        <label className="flex items-center gap-2 text-xs text-zinc-600 cursor-pointer select-none">
+          <Switch checked={showDone} onCheckedChange={setShowDone} data-testid="daily-show-done" /> Show done
+        </label>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" size="sm" className="rounded-sm" onClick={() => printDailyPlan(day, shown)} data-testid="daily-print-btn"><Printer className="w-4 h-4 mr-1.5" /> Print</Button>
           <Button size="sm" className="rounded-sm" onClick={exportXlsx} data-testid="daily-export-btn"><Download className="w-4 h-4 mr-1.5" /> Excel</Button>
