@@ -1119,6 +1119,7 @@ async def update_enquiry(enquiry_id: str, req: EnquiryUpdate, request: Request):
     if any(k in req_dict and not (req_dict[k] or "").strip() for k in ("customer_name", "fabric_type", "department")):
         raise HTTPException(status_code=400, detail="Customer name, fabric type and department are required")
     if "team" in req_dict:
+        req_dict["team"] = (req_dict["team"] or "").strip()
         await _check_team(req_dict["team"])
     if "customer_name" in req_dict:
         check_customer(await customer_scope(db, user), req_dict["customer_name"])
@@ -1513,7 +1514,8 @@ async def update_customer(cust_id: str, req: CustomerUpdate, request: Request):
 
 
 async def _check_team(team):
-    if not (team or "").strip():
+    team = (team or "").strip()
+    if not team:
         raise HTTPException(status_code=400, detail="Team is required")
     s = await db.pp_settings.find_one({"_id": "main"}, {"_id": 0, "teams": 1})
     from print_plan import SETTINGS_DEFAULTS

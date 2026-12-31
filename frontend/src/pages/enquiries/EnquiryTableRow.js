@@ -60,6 +60,7 @@ function EnquiryTableRowImpl({ enq, visibleStages, page, pageSize, idx, onClick 
       })}
       <td className="p-2 text-zinc-600 text-sm">{enq.rate || '—'}</td>
       <td className="p-2 text-zinc-600 text-xs">{enq.department || '—'}</td>
+      <td className="p-2 text-xs" data-testid={`enquiry-row-team-${enq.id}`}>{enq.team ? <span className="px-1.5 py-0.5 rounded-sm bg-zinc-900 text-white text-[10px] font-semibold">{enq.team}</span> : <span className="text-zinc-400">—</span>}</td>
       <td className="p-2 text-xs">
         {enq.status === 'closed'
           ? <Badge className="rounded-sm text-[10px] bg-green-100 text-green-700 border border-green-200">Closed</Badge>

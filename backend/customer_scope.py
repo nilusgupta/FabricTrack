@@ -13,12 +13,24 @@ async def customer_scope(db, user, team: Optional[str] = None) -> Optional[List[
     return [c["name"] async for c in db.customers.find({"sales_users": str(user["_id"])}, {"_id": 0, "name": 1})]
 
 
-async def team_enquiries(db, team: Optional[str]) -> Optional[set]:
-    # Enquiry ids belonging to a team ("__none__" = enquiries without a team); None = no team filter.
+class TeamFilter:
+    # Team picked -> enquiry ids in it; "No team" -> everything except enquiries that have a team.
+    def __init__(self, ids: set, exclude: bool):
+        self.ids, self.exclude = ids, exclude
+
+    def __contains__(self, eid) -> bool:
+        return (eid in self.ids) != self.exclude
+
+    def mongo(self) -> dict:
+        return {"$nin" if self.exclude else "$in": list(self.ids)}
+
+
+async def team_enquiries(db, team: Optional[str]) -> Optional[TeamFilter]:
     if not team:
         return None
-    q = {"team": {"$in": ["", None]}} if team == "__none__" else {"team": team}
-    return set(await db.enquiries.distinct("id", q))
+    if team == "__none__":
+        return TeamFilter(set(await db.enquiries.distinct("id", {"team": {"$nin": ["", None]}})), True)
+    return TeamFilter(set(await db.enquiries.distinct("id", {"team": team})), False)
 
 
 async def enquiry_teams(db) -> dict:

@@ -796,7 +796,7 @@ def build_router(db, get_current_user, require_admin, sync_run, ppt_router=None)
         for r in await _po_rows(status):
             if names is not None and r["customer_name"] not in names:
                 continue
-            if tids is not None and not tids & set(r["enquiry_ids"]):
+            if tids is not None and not any(e in tids for e in (r["enquiry_ids"] or [""])):
                 continue
             r["teams"] = sorted({teams[i] for i in r["enquiry_ids"] if teams.get(i)})
             rows.append(r)

@@ -294,7 +294,7 @@ export default function EnquiriesPage() {
                   <Label className="text-xs uppercase tracking-wide font-semibold text-zinc-500">Fabric Type *</Label>
                   <div className="flex gap-1">
                     <Select value={form.fabric_type} onValueChange={v => setForm({ ...form, fabric_type: v })}>
-                      <SelectTrigger data-testid="enquiry-fabric-type-input" className="border-zinc-200 flex-1"><SelectValue placeholder="Select fabric" /></SelectTrigger>
+                      <SelectTrigger data-testid="enquiry-fabric-type-input" className="border-zinc-200 flex-1 min-w-0"><SelectValue placeholder="Select fabric" /></SelectTrigger>
                       <SelectContent>{fabricTypes.map(f => <SelectItem key={f.id} value={f.name}>{f.name}{f.gsm ? ` (${f.gsm} GSM)` : ''}</SelectItem>)}</SelectContent>
                     </Select>
                     <Dialog open={quickFabric.open} onOpenChange={v => setQuickFabric(p => ({ ...p, open: v }))}>
@@ -535,6 +535,7 @@ export default function EnquiriesPage() {
                 ))}
                 <th className="h-10 px-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500" style={{ width: 100 }}>Rate</th>
                 <th className="h-10 px-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500" style={{ width: 100 }}>Dept</th>
+                <th className="h-10 px-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500" style={{ width: 90 }}>Team</th>
                 <th className="h-10 px-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500" style={{ width: 80 }}>Status</th>
                 <th className="h-10 px-2 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500" style={{ width: 120 }}>Created</th>
               </tr>
@@ -545,7 +546,7 @@ export default function EnquiriesPage() {
                   <tr key={i} className="border-b">{[...Array(9 + visibleStages.length)].map((_, j) => <td key={j} className="p-2"><div className="h-4 bg-zinc-100 rounded-sm animate-pulse" /></td>)}</tr>
                 ))
               ) : enquiries.length === 0 ? (
-                <tr><td colSpan={9 + visibleStages.length} className="text-center py-12 text-zinc-400">No enquiries found. Create your first enquiry.</td></tr>
+                <tr><td colSpan={10 + visibleStages.length} className="text-center py-12 text-zinc-400">No enquiries found. Create your first enquiry.</td></tr>
               ) : (
                 enquiries.map((enq, idx) => (
                   <EnquiryTableRow

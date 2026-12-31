@@ -381,7 +381,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         scoped(q, await customer_scope(db, user))
         tids = await team_enquiries(db, team)
         if tids is not None:
-            q["enquiry_id"] = {"$in": list(tids)}
+            q.setdefault("$and", []).append({"enquiry_id": tids.mongo()})
         if search:
             rx = {"$regex": re.escape(search), "$options": "i"}
             q["$or"] = [{"job_no": rx}, {"design_no": rx}, {"customer_name": rx}, {"fabric_type": rx}, {"lot_no": rx}]
@@ -1041,7 +1041,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         items = []
         q = scoped({"ops.planned.date": {"$gte": f, "$lte": t}}, names)
         if tids is not None:
-            q["enquiry_id"] = {"$in": list(tids)}
+            q["enquiry_id"] = tids.mongo()
         teams = await enquiry_teams(db)
         for job in await _fresh_images(await db.ppt_jobs.find(q, {"_id": 0}).to_list(5000)):
             for op in job["ops"]:

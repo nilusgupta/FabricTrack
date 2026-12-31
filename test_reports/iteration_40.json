@@ -1,0 +1,39 @@
+{
+  "summary": "Iteration 40: tested moving team from the customer master onto the enquiry. Backend: 10/10 pytest pass. Covered: enquiry create and bulk create need a valid team (missing, blank or unknown team gives 400; a valid team is saved). Enquiry update rejects '' and unknown teams, and updates without a team still work for old enquiries. Customers have no team (POST/PUT ignore it; 0 customer docs have the field). Team filters work by the enquiry's team on ppt/jobs, ppt/board, ppt/daily (+export), moved-today, pp/designs, pp/pos (+export), with teams[] on PO rows and team on board/day-sheet items. The same customer with 2 enquiries in different teams appears under each team separately. Team master counts, rename moving enquiries, delete blocked when in use, delete when unused. Frontend checked with Playwright: required Team select with error toast, team badge on mobile cards, detail edit-team prefilled and saves, error toast for an old enquiry with no team, Customers page and dialog have no Team, Team Master counts, PO list Team column and filter. Code review found team-based reports in print_plan.py that still look up the team by customer name and so always come out empty (see issues).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/pp/teams (team report)", "issue": "printed_month and reprint_month use teams.get(party). team_map() is now keyed by enquiry_id, so these are always 0 for every team. Lot-based counts (lots_waiting_approval, overdue_lots, due_soon) are always 0 because lot_view hard-codes team ''."},
+      {"endpoint": "GET /api/pp/lots?team=X", "issue": "lot_view sets 'team': '' (print_plan.py:230), so the team filter always returns an empty list."},
+      {"endpoint": "pp day runs (print_plan.py:1008) / GET /api/pp/reprints (print_plan.py:1167)", "issue": "team = teams.get(r['party']) looks up a customer name in a map keyed by enquiry_id, so team is always ''."},
+      {"endpoint": "GET /api/ppt/jobs?enquiry_id=E&team=T", "issue": "The team filter overwrites q['enquiry_id'] (ppt.py:382-384), so jobs of every enquiry in team T come back, not just E. Merge with $and or intersect with tids instead."},
+      {"endpoint": "team=__none__ filters", "issue": "Jobs and POs whose enquiry was deleted match neither a team nor 'No team'. Example: TEST_PO_cae2d1 and TEST_PO_f497f6 show under 'All teams' (6) but not under 'No team' (4)."},
+      {"endpoint": "_check_team (server.py:1515)", "issue": "Validates the raw value but stores the stripped one, so ' Kiran ' is rejected with 400. Strip before the membership check."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Enquiries list (desktop table)", "issues": ["Team shows only as a badge on the mobile cards; the desktop table has no Team column"]},
+      {"screen": "Create enquiry dialog", "issues": ["The quick-add fabric '+' button sits right against / slightly over the Style No input's left edge"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iteration40_enquiry_team.py", "/app/test_reports/pytest/pytest_iteration40.xml"],
+  "action_items": [
+    "Fix team lookups in print_plan.py that still use the customer name: team report printed/reprint sums, lot_view team (and /pp/lots?team), day_runs team, reprints team. Use the lot's or design's enquiry_id to find the team.",
+    "ppt list_jobs: do not overwrite the enquiry_id filter when team is also given",
+    "_check_team: strip before validating",
+    "Optional: add a Team column to the desktop enquiries table; decide how 'No team' should treat jobs/POs whose enquiry was deleted"
+  ],
+  "critical_code_review_comments": [
+    "team_map() changed meaning from party->team to enquiry_id->team, but day_runs, list_reprints and team_report still call it with party.",
+    "The startup migration is idempotent and safe. After it ran: 3 enquiries are Kiran, 16 have no team, and 0 customers still have a team field."
+  ],
+  "updated_files": ["/app/backend/tests/test_iteration40_enquiry_team.py"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "None kept. All TEST_I40 enquiries, customer, PO jobs and designs, the TEST team, and the UI-created enquiry (ABC Textiles TEST_UI40) were deleted. pp_settings teams are unchanged (Kiran/Mahesh 0.5/0.5).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run test_iteration40_enquiry_team.py with -p no:xdist. Older tests create enquiries without a team and now get 400, which is expected. Leftover POs TEST_PO_cae2d1 and TEST_PO_f497f6 from older runs belong to deleted enquiries (they were already in the DB before this run). The Reports PO list is at tab-ppt-po-list."
+}
