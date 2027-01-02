@@ -2220,6 +2220,9 @@ print_plan_router = build_print_plan_router(db, get_current_user, require_admin,
 app.include_router(print_plan_router)
 app.add_event_handler("startup", print_plan_router.sync_all)
 
+from label_tool import build_label_tool_router  # noqa: E402
+app.include_router(build_label_tool_router(db, get_current_user, require_admin))
+
 from pp_import import build_router as build_pp_import_router  # noqa: E402
 app.include_router(build_pp_import_router(db, get_current_user))
 

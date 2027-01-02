@@ -89,6 +89,7 @@ button.sm{padding:5px 9px;font-size:12px}
   </div>
   <div class="card">
     <h2>2. Party (jinko bhejna hai unhe tick karo)</h2>
+    <p class="hint" style="margin:0 0 6px">List FabricTrack ke Customers se aati hai (naam + WhatsApp). Naya party yahan ya Customers page par add karo; hatana Customers page se.</p>
     <div class="row" style="margin-bottom:4px"><button class="ghost sm" id="pall">Sab tick</button><button class="ghost sm" id="pnone">Koi nahi</button><button class="ghost sm" id="pbak">Backup</button><button class="ghost sm" id="prst">Restore</button><input type="file" id="prf" accept=".json" style="display:none"></div>
     <label class="f">Naam</label><input type="text" id="pn" placeholder="Shahneel">
     <label class="f">WhatsApp number</label><input type="text" id="pp" placeholder="9998511333">
@@ -97,7 +98,7 @@ button.sm{padding:5px 9px;font-size:12px}
   </div>
   <div class="card">
     <h2 class="row" style="justify-content:space-between">History <button class="ghost sm" id="clrh">Clear</button></h2>
-    <p class="hint">Entry par click karo, wahi design usi party ko dubara jayegi.</p>
+    <p class="hint">Sab users ki history (kisne bheja bhi dikhta hai). Entry par click karo, wahi design usi party ko dubara jayegi.</p>
     <div class="list" id="hlist"></div>
   </div>
 </div>
@@ -1287,7 +1288,12 @@ X.B(E,Y);return E}return J}())
 <script>
 "use strict";
 var $=function(i){return document.getElementById(i)};
-var items=[],parties=load('wa_parties'),hist=load('wa_hist');
+var items=[],parties=[],hist=[];
+/* FabricTrack: parties come from Customers (name + WhatsApp), history is shared on the server */
+function api(path,opt){opt=opt||{};opt.credentials='include';opt.headers={'Content-Type':'application/json'};
+  return fetch('/api/label-tool'+path,opt).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.detail||'Failed');return j})})}
+function loadParties(){return api('/parties').then(function(j){parties=j;showParties()}).catch(function(e){toast('Parties load nahi hui: '+e.message)})}
+function loadHist(){return api('/history').then(function(j){hist=j.map(function(h){return {party:h.party,phone:h.phone,design:h.design,by:h.by,time:new Date(h.at).toLocaleString()}}).reverse();showHist()}).catch(function(){})}
 function load(k){try{return JSON.parse(localStorage.getItem(k)||'[]')}catch(e){return []}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 var tt;function toast(m,ms){var t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(tt);tt=setTimeout(function(){t.style.display='none'},ms||5000)}
@@ -1313,9 +1319,7 @@ function showParties(){
     var ck=document.createElement('input');ck.type='checkbox';ck.checked=psel.indexOf(p.p)>=0;
     ck.onchange=function(){var k=psel.indexOf(p.p);if(ck.checked&&k<0)psel.push(p.p);if(!ck.checked&&k>=0)psel.splice(k,1);savePsel()};
     var sp=document.createElement('span');sp.style.flex='1';sp.textContent=p.n+' ('+p.p+')';
-    var b=document.createElement('button');b.className='ghost sm';b.textContent='Hatao';
-    b.onclick=function(ev){ev.preventDefault();if(!confirm(p.n+' hataye?'))return;parties.splice(i,1);psel=psel.filter(function(x){return x!==p.p});save('wa_parties',parties);savePsel();showParties()};
-    d.appendChild(ck);d.appendChild(sp);d.appendChild(b);l.appendChild(d);
+    d.appendChild(ck);d.appendChild(sp);l.appendChild(d);
   });
 }
 $('pall').onclick=function(){psel=parties.map(function(p){return p.p});savePsel();showParties()};
@@ -1328,8 +1332,9 @@ $('prst').onclick=function(){$('prf').click()};
 $('prf').onchange=function(){
   var f=this.files[0];if(!f)return;var r=new FileReader();
   r.onload=function(){try{var j=JSON.parse(r.result);
-    (j.parties||[]).forEach(function(p){if(p&&p.p&&!parties.some(function(x){return x.p===p.p}))parties.push({n:String(p.n||p.p),p:String(p.p)})});
-    psel=(j.sel||psel);save('wa_parties',parties);savePsel();showParties();toast('Parties restore ho gayi')}catch(e){alert('Backup file sahi nahi hai')}};
+    var add=(j.parties||[]).filter(function(p){return p&&p.p&&!parties.some(function(x){return x.p===String(p.p)})});
+    Promise.all(add.map(function(p){return api('/parties',{method:'POST',body:JSON.stringify({name:String(p.n||p.p),phone:String(p.p)})}).catch(function(){})}))
+      .then(function(){psel=(j.sel||psel);savePsel();return loadParties()}).then(function(){toast(add.length+' parties Customers mein save ho gayi')})}catch(e){alert('Backup file sahi nahi hai')}};
   r.readAsText(f);this.value='';
 };
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
@@ -1339,8 +1344,9 @@ $('addp').onclick=function(){
   if(!n||p.length<10){alert('Naam aur 10 digit ka number daalo');return}
   if(p.length===10)p='91'+p;
   if(parties.some(function(x){return x.p===p})){alert('Ye number pehle se saved hai');return}
-  parties.push({n:n,p:p});save('wa_parties',parties);$('pn').value='';$('pp').value='';
-  if(psel.indexOf(p)<0)psel.push(p);savePsel();showParties();toast('Party save ho gayi aur tick ho gayi');
+  api('/parties',{method:'POST',body:JSON.stringify({name:n,phone:p})}).then(function(){
+    $('pn').value='';$('pp').value='';if(psel.indexOf(p)<0)psel.push(p);savePsel();return loadParties()
+  }).then(function(){toast('Party Customers mein save ho gayi aur tick ho gayi')}).catch(function(e){alert(e.message)});
 };
 function partyName(p){for(var i=0;i<parties.length;i++)if(parties[i].p===p)return parties[i].n;return p||'Bina number';}
 
@@ -1350,16 +1356,18 @@ function showHist(){
   if(!hist.length){l.innerHTML='<div class="it" style="color:#888">Abhi koi history nahi</div>';return}
   for(var k=hist.length-1;k>=0;k--){(function(idx){
     var h=hist[idx],d=document.createElement('div');d.className='it h';
-    var sp=document.createElement('span');sp.textContent=h.party+' | '+h.design+' | '+h.time;
+    var sp=document.createElement('span');sp.textContent=h.party+' | '+h.design+' | '+h.time+(h.by?' | '+h.by:'');
     var b=document.createElement('button');b.className='wa sm';b.textContent='Dubara';
     d.onclick=function(){resend(idx)};d.appendChild(sp);d.appendChild(b);l.appendChild(d);
   })(k)}
 }
 function addHist(phone,design){
-  hist.push({party:partyName(phone),phone:phone,design:design,time:new Date().toLocaleString()});
-  if(hist.length>100)hist.shift();save('wa_hist',hist);showHist();
+  var party=partyName(phone);
+  hist.push({party:party,phone:phone,design:design,by:'',time:new Date().toLocaleString()});
+  if(hist.length>300)hist.shift();showHist();
+  api('/history',{method:'POST',body:JSON.stringify({phone:phone,party:party,designs:[design]})}).catch(function(){toast('History server par save nahi hui')});
 }
-$('clrh').onclick=function(){if(confirm('History clear karein?')){hist=[];save('wa_hist',hist);showHist()}};
+$('clrh').onclick=function(){if(confirm('Sabki history clear karein? (sirf admin)'))api('/history',{method:'DELETE'}).then(function(){hist=[];showHist()}).catch(function(e){alert(e.message)})};
 function resend(i){
   var h=hist[i],f=-1;for(var k=0;k<items.length;k++)if(items[k].name===h.design)f=k;
   psel=h.phone?[h.phone]:[];savePsel();showParties();
@@ -1666,7 +1674,7 @@ $('go').onclick=async function(){
   st.textContent=done?('Tayyar: '+done+' design'+(errs.length?(' ('+errs.length+' fail)'):'')):'Koi design nahi bani';
   $('errs').textContent=errs.join('\n');$('warns').textContent=warns.join('\n');
 };
-showParties();showHist();
+showParties();showHist();loadParties();loadHist();
 </script>
 </body>
 </html>
