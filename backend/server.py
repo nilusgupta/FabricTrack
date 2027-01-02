@@ -2241,17 +2241,22 @@ logger = logging.getLogger(__name__)
 
 # Startup
 async def _roll_forward_loop():
-    # Once a day (first check after midnight) push not-done line stages to today.
+    # Push not-done line stages to today: right after 00:00 IST, plus a safety check every 10 minutes.
+    from datetime import timedelta as _td
+    ist = timezone(_td(hours=5, minutes=30))
     while True:
         try:
             await ppt_router.roll_forward_daily()
         except Exception:
             logger.exception("Line job roll-forward failed")
-        await asyncio.sleep(600)
+        now = datetime.now(ist)
+        to_midnight = ((now + _td(days=1)).replace(hour=0, minute=0, second=5, microsecond=0) - now).total_seconds()
+        await asyncio.sleep(max(1, min(600, to_midnight)))
 
 
 @app.on_event("startup")
 async def startup():
+    await ppt_router.backfill_status()
     await ppt_router.backfill_pushed()
     asyncio.create_task(_roll_forward_loop())
     # Promised stage dates were retired: clear any saved ones (idempotent).

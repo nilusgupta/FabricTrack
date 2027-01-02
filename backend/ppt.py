@@ -454,6 +454,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         counter = await db.counters.find_one_and_update(
             {"_id": "ppt_job"}, {"$inc": {"seq": 1}}, upsert=True, return_document=True)
         job["job_no"] = f"PPT-{counter['seq']:04d}"
+        _job_summary(job, _ist_today())  # store status/ETA from the start so filters (and the daily push) see the job
         try:
             await db.ppt_jobs.insert_one(job)
         except DuplicateKeyError:
@@ -570,16 +571,22 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         # Stages planned before today but not marked done move to today; later stages follow.
         today = _ist_today()
         machines = {m["id"]: m for m in await _machines()}
-        todo = []
-        async for job in db.ppt_jobs.find({"status": {"$in": ["planned", "in_progress"]}}, {"_id": 0}):
+        todo, stuck = [], []
+        t_iso = today.isoformat()
+        async for job in db.ppt_jobs.find({"status": {"$ne": "completed"}, "ops": {"$elemMatch": {"status": {"$ne": "done"}, "planned.date": {"$lt": t_iso}}}}, {"_id": 0, "job_no": 1, "status": 1}):
+            if job.get("status", "planned") not in ("planned", "in_progress"):
+                stuck.append({"job_no": job["job_no"], "reason": f"job is {job['status'].replace('_', ' ')}"})
+        async for job in db.ppt_jobs.find({"status": {"$nin": ["completed", "on_hold", "rejected"]}}, {"_id": 0}):
             # First unfinished stage that still has work planned on an earlier day (unplanned stages are skipped).
             for i, o in enumerate(job["ops"]):
                 if o["status"] == "done":
                     continue
                 if o["status"] not in ("planned", "in_progress"):
+                    if any(p["date"] < t_iso for x in job["ops"] if x["status"] != "done" for p in x.get("planned", [])):
+                        stuck.append({"job_no": job["job_no"], "reason": f"a stage is {o['status'].replace('_', ' ')}"})
                     break
                 days = [p["date"] for p in o.get("planned", [])]
-                if days and min(days) < today.isoformat():
+                if days and min(days) < t_iso:
                     todo.append((min(days), i, job))
                     break
                 if days:
@@ -603,7 +610,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
         await db.pp_settings.update_one({"_id": "main"}, {"$set": {"last_roll_forward": today.isoformat()}}, upsert=True)
         if moved:
             await db.ppt_roll_log.update_one({"date": today.isoformat()}, {"$push": {"moved": {"$each": moved}}}, upsert=True)
-        return {"date": today.isoformat(), "moved": moved}
+        return {"date": today.isoformat(), "moved": moved, "stuck": stuck}
 
     @router.get("/moved-today")
     async def moved_today(request: Request, team: Optional[str] = None):
@@ -641,6 +648,12 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
     async def roll_forward_daily():
         await roll_forward()  # idempotent: only stages still planned on past days move
 
+    async def backfill_status():
+        # Jobs saved before status was stored at creation: fill status/ETA so every filter sees them.
+        async for job in db.ppt_jobs.find({"status": {"$exists": False}}, {"_id": 0}):
+            _job_summary(job, _ist_today())
+            await db.ppt_jobs.update_one({"id": job["id"]}, {"$set": {k: job[k] for k in ("status", "ops_done", "projected_end", "is_late") if k in job}})
+
     async def backfill_pushed():
         # Jobs auto-pushed before the "Pushed from" marker existed: rebuild it from change history.
         async for job in db.ppt_jobs.find({"change_log.via": "Auto push", "status": {"$ne": "completed"}}, {"_id": 0}):
@@ -655,6 +668,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
 
     router.roll_forward_daily = roll_forward_daily
     router.backfill_pushed = backfill_pushed
+    router.backfill_status = backfill_status
 
     @router.post("/jobs/apply-done-dates")
     async def apply_done_dates(request: Request):
@@ -1193,6 +1207,7 @@ def build_router(db, get_current_user, require_admin) -> APIRouter:
             await _schedule(job, 1, _d(run["date"]) + _lead({m["id"]: m for m in ms}, ops[0]))
         job["sync_sig"] = sig
         job["updated_at"] = _now()
+        _job_summary(job, _ist_today())
         await db.ppt_jobs.replace_one({"id": jid}, job, upsert=True)
 
     router.sync_run = sync_run
