@@ -1,10 +1,12 @@
 """Design Label tool: party list = customers with WhatsApp; shared send history."""
 import re
 import secrets
-from datetime import datetime, timezone
-from typing import List
+import io
+from datetime import datetime, timezone, timedelta
+from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from customer_scope import customer_scope
@@ -86,5 +88,66 @@ def build_label_tool_router(db, get_current_user, require_admin) -> APIRouter:
         # Soft clear: entries are hidden, not deleted.
         r = await db.label_sends.update_many({"cleared": {"$ne": True}}, {"$set": {"cleared": True, "cleared_at": datetime.now(timezone.utc).isoformat()}})
         return {"cleared": r.modified_count}
+
+    IST = timezone(timedelta(hours=5, minutes=30))
+
+    async def _report(request, start, end, party, by, q):
+        names = await customer_scope(db, await get_current_user(request))
+        f = {}
+        if names is not None:
+            f["party"] = {"$in": names}
+        if party:
+            f["party"] = party if names is None or party in names else "__none__"
+        if by:
+            f["by"] = by
+        if q:
+            f["design"] = {"$regex": re.escape(q.strip()), "$options": "i"}
+        rows = []
+        async for r in db.label_sends.find(f, {"_id": 0}).sort("at", -1).limit(20000):
+            day = datetime.fromisoformat(r["at"]).astimezone(IST)
+            if (start and day.date().isoformat() < start) or (end and day.date().isoformat() > end):
+                continue
+            rows.append({**r, "date": day.date().isoformat(), "time": day.strftime("%H:%M")})
+        parties = {}
+        for r in rows:
+            p = parties.setdefault(r["party"] or r["phone"], {"party": r["party"] or r["phone"], "phone": r["phone"], "sends": 0, "designs": set(), "last": r["at"]})
+            p["sends"] += 1
+            p["designs"].add(r["design"])
+        summary = sorted(({**p, "designs": len(p["designs"])} for p in parties.values()), key=lambda p: -p["sends"])
+        return rows, summary
+
+    @router.get("/report")
+    async def report(request: Request, start: Optional[str] = None, end: Optional[str] = None,
+                     party: Optional[str] = None, by: Optional[str] = None, q: Optional[str] = None):
+        rows, summary = await _report(request, start, end, party, by, q)
+        senders = sorted({r["by"] for r in rows if r.get("by")})
+        return {"rows": rows[:2000], "total": len(rows), "by_party": summary, "senders": senders}
+
+    @router.get("/report/export")
+    async def report_export(request: Request, start: Optional[str] = None, end: Optional[str] = None,
+                            party: Optional[str] = None, by: Optional[str] = None, q: Optional[str] = None):
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+        rows, summary = await _report(request, start, end, party, by, q)
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Designs sent"
+        ws.append(["Date", "Time", "Party", "WhatsApp", "Design", "Sent by"])
+        for r in rows:
+            ws.append([r["date"], r["time"], r["party"], r["phone"], r["design"], r.get("by", "")])
+        ws2 = wb.create_sheet("By party")
+        ws2.append(["Party", "WhatsApp", "Sends", "Different designs", "Last sent"])
+        for p in summary:
+            ws2.append([p["party"], p["phone"], p["sends"], p["designs"], datetime.fromisoformat(p["last"]).astimezone(IST).strftime("%Y-%m-%d %H:%M")])
+        for sh, widths in ((ws, [12, 8, 28, 16, 32, 18]), (ws2, [28, 16, 10, 16, 18])):
+            for c in sh[1]:
+                c.font = Font(bold=True)
+            for i, w in enumerate(widths):
+                sh.column_dimensions[chr(65 + i)].width = w
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 headers={"Content-Disposition": 'attachment; filename="design-send-history.xlsx"'})
 
     return router
